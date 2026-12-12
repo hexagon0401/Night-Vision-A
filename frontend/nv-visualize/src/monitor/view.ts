@@ -1,6 +1,9 @@
 import {mountOntology,isMappedLegacyEvent} from './ontology/workbench';
 import {readEvidenceMap} from './evidence-map';
 import {enginePanel} from './engine-panel';
+import {statusRunReceipt} from './status-receipt';
+import { decidePoll } from './polling-budget';
+import {renderRunReceipt} from './run-receipt-view';
 import {layerControl,type LayerPoint} from './layers';
 import {mountNearby} from "./nearby";
 import {contextDrawer} from "./context/drawer";
@@ -398,10 +401,31 @@ export function mountMonitor(
       resultList.textContent = "자료 조회 불가: " + (e as Error).message;
     }
   }
+  // Bound only the existing status read, not data sources or user-triggered actions.
+  const statusWindowMs = 10_000;
+  const statusMinIntervalMs = 2_000;
+  let statusAttempts: number[] = [];
+  let statusInFlight = false;
+  async function readBudgetedStatus() {
+    const nowMs = Math.floor(performance.now());
+    statusAttempts = statusAttempts.filter(at => nowMs - at < statusWindowMs);
+    if (!decidePoll({
+      nowMs, visible: document.visibilityState === 'visible', inFlight: statusInFlight,
+      attemptsMs: statusAttempts, windowMs: statusWindowMs, maxAttempts: 3,
+      minIntervalMs: statusMinIntervalMs,
+    }).allow) return undefined;
+    statusInFlight = true;
+    statusAttempts.push(nowMs);
+    try {
+      return await api("/api/v2/status");
+    } finally {
+      statusInFlight = false;
+    }
+  }
   async function refresh() {
     try {
       const [d, overview, caseData, me, s] = await Promise.all([
-        api("/api/v2/status"),
+        readBudgetedStatus(),
         api("/api/v2/overview").catch(() => ({ countries: [] })),
         api("/api/v2/cases").catch(() => ({ cases: [] })),
         readSession(),
@@ -410,28 +434,35 @@ export function mountMonitor(
       ]);
       if (destroyed) return;
       const metric=(label:string,value:string)=>{const cell=el('div','','status-metric');cell.append(el('span',label),el('strong',value));return cell;};
-      const statusGrid=el('div','','status-metrics');statusGrid.append(metric('감시 주기',`하루 ${d.runs_per_day}회`),metric('수집 상태',!d.providers.length?'연결 대기':d.stale?'갱신 지연':'자료 게시됨'));
-      const times=el('dl','','status-times');times.append(el('dt','마지막 성공'),el('dd',when(d.last_success)),el('dt','다음 예정'),el('dd',when(d.next_scheduled_at)));
-      status.replaceChildren(statusGrid,times,el('small','예약 실행은 지연·누락될 수 있습니다. 자료 날짜와 확인 시각은 다릅니다.'));
-      if(d.stale)status.append(el('p','정상 분석이 없거나 5시간 이상 지났습니다.','inline-notice'));
-      if(d.unconfirmed_slots?.length)status.append(el('p',`최근 24시간 실행 기록 미확인 ${d.unconfirmed_slots.length}회 · 실행 이력을 확인하세요.`,'inline-notice'));
-      for(const p of d.providers){
-        const m=p.metadata,card=el('section','','provider-card');
-        const head=el('div','','provider-header');head.append(el('strong',p.provider.toUpperCase()),el('span',m.limited?'범위 제한':'자료 게시됨','badge'));
-        const count=el('div','','provider-count');count.append(el('strong',Number(m.records??0).toLocaleString('ko-KR')),el('span','기록된 사건'));
-        card.append(head,count,el('p',`${m.coverage_start??'?'} ~ ${m.coverage_end??'?'}`,'muted'),el('small','자료가 다루는 기간 · 현재의 실시간 상황을 뜻하지 않음'));status.append(card);
+      if (d !== undefined) {
+        const statusGrid=el('div','','status-metrics');statusGrid.append(metric('감시 주기',`하루 ${d.runs_per_day}회`),metric('기존 자료',d.providers.length?'있음':'미확인'));
+        const times=el('dl','','status-times');times.append(el('dt','마지막 실행 완료'),el('dd',when(d.last_success)),el('dt','다음 예정'),el('dd',when(d.next_scheduled_at)));
+        const runReceipt=renderRunReceipt(statusRunReceipt(d,Date.now()));
+        runReceipt.classList.add('status-times');
+        const receiptSection=el('section','','monitor-run-receipt');
+        receiptSection.setAttribute('aria-label','최근 실행과 게시 기록');
+        receiptSection.append(el('h3','최근 실행과 게시 기록','section-label'),runReceipt,el('small','최근 실행 상태와 기존 자료는 별개입니다. 게시나 자료 시각을 확인할 근거가 없으면 미확인으로 표시합니다.'));
+        status.replaceChildren(statusGrid,times,receiptSection,el('small','예약 실행은 지연·누락될 수 있습니다. 자료 날짜와 확인 시각은 다릅니다.'));
+        if(d.stale)status.append(el('p','마지막 완료 실행이 없거나 완료 후 5시간 이상 지났습니다.','inline-notice'));
+        if(d.unconfirmed_slots?.length)status.append(el('p',`최근 24시간 실행 기록 미확인 ${d.unconfirmed_slots.length}회 · 실행 이력을 확인하세요.`,'inline-notice'));
+        for(const p of d.providers){
+          const m=p.metadata,card=el('section','','provider-card');
+          const head=el('div','','provider-header');head.append(el('strong',p.provider.toUpperCase()),el('span',m.limited?'범위 제한':'기존 자료 있음','badge'));
+          const count=el('div','','provider-count');count.append(el('strong',Number(m.records??0).toLocaleString('ko-KR')),el('span','기록된 사건'));
+          card.append(head,count,el('p',`${m.coverage_start??'?'} ~ ${m.coverage_end??'?'}`,'muted'),el('small','자료가 다루는 기간 · 현재의 실시간 상황을 뜻하지 않음'));status.append(card);
+        }
+        const lastRun=d.runs?.[0];
+        notice.textContent=!d.providers.length?'기존 자료 미확인 · 연결 확인':d.stale?'최근 완료 실행 확인 필요 · 현황 보기':'감시 현황 보기 · 기존 자료 있음';
+        if(!d.providers.length){status.append(el('p','기존 자료를 확인할 수 없습니다. 수집 및 연결 상태를 확인하세요.','inline-notice'));const workflow=link('GitHub 감시 실행·설정 열기','https://github.com/hexagon0401/Night-Vision-A/actions/workflows/monitor.yml');workflow.target='_blank';workflow.rel='noopener noreferrer';status.append(workflow);}
+        const invalidEstimates=d.providers.reduce((n:number,p:any)=>n+(p.metadata.invalid_fatality_estimates??0),0);
+        if(invalidEstimates)status.append(el('p',`사망자 추정값 미확정 ${invalidEstimates}건 · 미상으로 집계하며 원본 값은 보존합니다.`,'inline-notice'));
+        const connections=el('details','','event-disclosure');connections.append(el('summary','공급원·AI 연결 상태'));
+        for(const [provider,value] of Object.entries(lastRun?.providers??{})){const p=value as {state:string;reason?:string};const row=el('div','','connection-row');row.append(el('strong',provider.toUpperCase()),el('span',stateLabel(p.state),'badge'),el('small',failureLabel(p.reason??'')));connections.append(row);}
+        connections.append(el('p',!d.ai_enabled?'AI 비활성 · 통계 탐지는 별도로 동작합니다.':!d.ai_health?.length?'AI 키 등록됨 · 실제 모델 연결은 아직 검증 전입니다.':'AI 연결 상태','muted'));
+        for(const h of d.ai_health??[]){const row=el('div','','connection-row');row.append(el('strong',h.model),el('span',stateLabel(h.state),'badge'),el('small',`${failureLabel(h.error??'응답 확인')} · ${when(h.checked_at)}`));connections.append(row);}status.append(connections);
+        const history=el('details','','event-disclosure');history.append(el('summary','최근 감시 실행 이력'));
+        for(const r of d.runs){const row=el('div','','connection-row');row.append(el('span',when(r.started)),el('span',stateLabel(r.state),'badge'),el('small',failureLabel(r.error??'')));history.append(row);}status.append(history);
       }
-      const lastRun=d.runs?.[0];
-      notice.textContent=!d.providers.length?'수집 대기 · 현황에서 연결 확인':d.stale?'자료 갱신 지연 · 현황 확인':'감시 자료 게시됨 · 현황 확인';
-      if(!d.providers.length){status.append(el('p','공급원 연결·최초 수집 대기 중입니다. 현재 지도에 사건이 없는 이유는 최초 수집이 완료되지 않았기 때문입니다.','inline-notice'));const workflow=link('GitHub 감시 실행·설정 열기','https://github.com/hexagon0401/Night-Vision-A/actions/workflows/monitor.yml');workflow.target='_blank';workflow.rel='noopener noreferrer';status.append(workflow);}
-      const invalidEstimates=d.providers.reduce((n:number,p:any)=>n+(p.metadata.invalid_fatality_estimates??0),0);
-      if(invalidEstimates)status.append(el('p',`사망자 추정값 미확정 ${invalidEstimates}건 · 미상으로 집계하며 원본 값은 보존합니다.`,'inline-notice'));
-      const connections=el('details','','event-disclosure');connections.append(el('summary','공급원·AI 연결 상태'));
-      for(const [provider,value] of Object.entries(lastRun?.providers??{})){const p=value as {state:string;reason?:string};const row=el('div','','connection-row');row.append(el('strong',provider.toUpperCase()),el('span',stateLabel(p.state),'badge'),el('small',failureLabel(p.reason??'')));connections.append(row);}
-      connections.append(el('p',!d.ai_enabled?'AI 비활성 · 통계 탐지는 별도로 동작합니다.':!d.ai_health?.length?'AI 키 등록됨 · 실제 모델 연결은 아직 검증 전입니다.':'AI 연결 상태','muted'));
-      for(const h of d.ai_health??[]){const row=el('div','','connection-row');row.append(el('strong',h.model),el('span',stateLabel(h.state),'badge'),el('small',`${failureLabel(h.error??'응답 확인')} · ${when(h.checked_at)}`));connections.append(row);}status.append(connections);
-      const history=el('details','','event-disclosure');history.append(el('summary','최근 감시 실행 이력'));
-      for(const r of d.runs){const row=el('div','','connection-row');row.append(el('span',when(r.started)),el('span',stateLabel(r.state),'badge'),el('small',failureLabel(r.error??'')));history.append(row);}status.append(history);
 
       const previous = country.value;
       country.replaceChildren(all);
