@@ -85,7 +85,7 @@ export function mountMonitor(
     detail = root.querySelector<HTMLElement>(".monitor-evidence")!,
     nav = root.querySelector("nav")!,
     message = root.querySelector<HTMLElement>(".map-message")!;
-  const notice = el('button','감시 연결 확인 중…','monitor-notice');
+  const notice = el('button','감시 상태 미확인','monitor-notice');
   notice.setAttribute('aria-label','감시 상태 확인');
   notice.onclick=()=>{panel.hidden=false;setPanelTab('overview');};
   root.querySelector('main')!.append(notice);
@@ -406,6 +406,7 @@ export function mountMonitor(
   const statusMinIntervalMs = 2_000;
   let statusAttempts: number[] = [];
   let statusInFlight = false;
+  let statusRequested = false;
   async function readBudgetedStatus() {
     const nowMs = Math.floor(performance.now());
     statusAttempts = statusAttempts.filter(at => nowMs - at < statusWindowMs);
@@ -417,6 +418,10 @@ export function mountMonitor(
     statusInFlight = true;
     statusAttempts.push(nowMs);
     try {
+      if (!statusRequested) {
+        statusRequested = true;
+        notice.textContent = '감시 연결 확인 중…';
+      }
       return await api("/api/v2/status");
     } finally {
       statusInFlight = false;
