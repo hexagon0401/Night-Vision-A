@@ -148,9 +148,10 @@ test('never-started monitoring stays explicit and does not claim zero real event
   };return route.fulfill({json:values[u.pathname]??{}});
  });
  await page.goto('/?view=monitor');
- await expect(page.getByRole('button',{name:'감시 상태 확인'})).toContainText('수집 대기');
+ await expect(page.getByRole('button',{name:'감시 상태 확인'})).toContainText('기존 자료 미확인');
  await page.getByRole('button',{name:'감시 상태 확인'}).click();
- await expect(page.locator('.monitor-status')).toContainText('최초 수집이 완료되지 않았기 때문');
+ await expect(page.locator('.monitor-status')).toContainText('기존 자료를 확인할 수 없습니다. 수집 및 연결 상태를 확인하세요.');
+ await expect(page.locator('.monitor-status')).not.toContainText('최초 수집이 완료되지 않았기 때문');
  await expect(page.locator('.monitor-status')).toContainText('출력 한도에서 잘림');
  await expect(page.locator('.monitor-statistics')).toContainText('통계 기반 현황 · AI와 별도');
  await expect(page.locator('.monitor-statistics')).toContainText('실제 사건 부재를 판단할 수 없습니다');
