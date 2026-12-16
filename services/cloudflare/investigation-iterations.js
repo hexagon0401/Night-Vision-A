@@ -5,7 +5,7 @@ export async function runInvestigationIterations(
   env,
   evidence,
   userId,
-  { rounds = 1, previous = [], checkpoint = async () => {} } = {},
+  { rounds = 1, previous = [], checkpoint = async () => {}, maxSteps = 6 } = {},
 ) {
   const steps = [];
   for (const step of previous) {
@@ -15,7 +15,8 @@ export async function runInvestigationIterations(
   let feedback = null;
   for (const step of steps)
     if (step.state === "validated") feedback = step.result;
-  for (let index = steps.length; index < rounds * 2; index++) {
+  const end = Math.min(rounds * 2, steps.length + maxSteps);
+  for (let index = steps.length; index < end; index++) {
     const role = index % 2 === 0 ? "analyst" : "critic";
     const input = { ...evidence, prior_review: feedback };
     try {
@@ -59,5 +60,7 @@ export async function runInvestigationIterations(
       };
     }
   }
-  return { state: "complete", steps, stop_reason: null };
+  return steps.length === rounds * 2
+    ? { state: "complete", steps, stop_reason: null }
+    : { state: "partial", steps, stop_reason: "batch_pending" };
 }

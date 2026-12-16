@@ -55,6 +55,7 @@ export function enginePanel(
   const apply = node("button", "지도에 적용");
   const clear = node("button", "적용 취소");
   const stopLabels: Record<string, string> = {
+    batch_pending: "다음 역할 실행 대기",
     ai_daily_budget_exhausted: "오늘의 AI 한도 소진",
     ai_review_budget_exhausted: "오늘의 반증 검토 한도 소진",
     nim_not_enabled: "NIM 연결·활성화 확인 필요",
@@ -334,12 +335,46 @@ export function enginePanel(
       if (!disposed) controls();
     }
   }
+  async function continueBatches(initial: any) {
+    let next = initial;
+    let batches = 0;
+    while (!disposed) {
+      result = next;
+      preview = null;
+      previewMap([]);
+      previewHost.replaceChildren();
+      active = "report";
+      render();
+      if (next.continuation?.stop_reason !== "batch_pending") return next;
+      status.textContent = `분석 ${next.continuation.completed_steps}/${next.continuation.total_steps}단계 저장 · 다음 역할 실행 중`;
+      if (++batches > 6)
+        throw Error("자동 재개 한도에 도달했습니다. 저장된 분석을 확인하세요.");
+      const following = await request(
+        "/api/v2/engine/report-jobs/" +
+          encodeURIComponent(next.continuation.job_id) +
+          "/resume",
+        {},
+      );
+      if (
+        following.continuation?.job_id !== next.continuation.job_id ||
+        (following.continuation?.stop_reason === "batch_pending" &&
+          !(
+            following.continuation.completed_steps >
+            next.continuation.completed_steps
+          ))
+      )
+        throw Error("분석 단계가 진행되지 않아 자동 재개를 멈췄습니다.");
+      next = following;
+    }
+    return next;
+  }
   async function createReport(ai: boolean, deep = false) {
-    const next = await request("/api/v2/engine/reports", {
+    const initial = await request("/api/v2/engine/reports", {
       event_id: eventId,
       analyze: ai,
       deep,
     });
+    const next = await continueBatches(initial);
     if (disposed) return;
     result = next;
     preview = null;
@@ -347,9 +382,11 @@ export function enginePanel(
     previewHost.replaceChildren();
     active = "report";
     status.textContent =
-      ai && next.ai?.state !== "available"
-        ? "보고서 준비됨 · AI 결과는 보류 또는 사용 불가"
-        : "보고서 준비됨 · 지도 미적용";
+      next.continuation?.state === "partial"
+        ? "부분 보고서 저장됨 · 중단 사유와 실행 기록을 확인하세요."
+        : ai && next.ai?.state !== "available"
+          ? "보고서 준비됨 · AI 결과는 보류 또는 사용 불가"
+          : "보고서 준비됨 · 지도 미적용";
     render();
   }
   create.onclick = () =>
@@ -382,12 +419,13 @@ export function enginePanel(
     }, "저장된 실행 기록을 확인하고 있습니다.");
   resume.onclick = () =>
     void run(async () => {
-      const next = await request(
+      const initial = await request(
         "/api/v2/engine/report-jobs/" +
           encodeURIComponent(savedJobId ?? result.continuation.job_id) +
           "/resume",
         {},
       );
+      const next = await continueBatches(initial);
       if (disposed) return;
       savedJobId = null;
       result = next;

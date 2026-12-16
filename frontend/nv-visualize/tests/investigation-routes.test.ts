@@ -11,8 +11,12 @@ vi.mock("../../../services/cloudflare/auth.js", () => ({
 vi.mock("../../../services/cloudflare/nv2-engine.js", () => ({
   readInvestigation: vi.fn(),
 }));
-vi.mock("../../../services/cloudflare/ai.js", () => ({caseEvidence: vi.fn()}));
-vi.mock("../../../services/cloudflare/investigation-reason.js", () => ({interpretInvestigation:vi.fn()}));
+vi.mock("../../../services/cloudflare/ai.js", () => ({
+  caseEvidence: vi.fn(),
+}));
+vi.mock("../../../services/cloudflare/investigation-reason.js", () => ({
+  interpretInvestigation: vi.fn(),
+}));
 import { readInvestigation } from "../../../services/cloudflare/nv2-engine.js";
 import { interpretInvestigation as reason } from "../../../services/cloudflare/investigation-reason.js";
 import { reportRoute } from "../../../services/cloudflare/investigation-reports.js";
@@ -209,6 +213,8 @@ test("deep jobs persist partial results, enforce lease ownership and resume at t
     expect(partial.continuation.state).toBe("partial");
     const jobId = partial.continuation.job_id;
     const resume = "/api/v2/engine/report-jobs/" + jobId + "/resume";
+    const stopped = await (await call(env, resume, "POST", {})).json();
+    expect(stopped.continuation.stop_reason).toBe("ai_daily_budget_exhausted");
     const body = JSON.parse(
       String(
         DB.sqlite
@@ -228,7 +234,9 @@ test("deep jobs persist partial results, enforce lease ownership and resume at t
       .prepare("UPDATE context_reviews SET body=? WHERE id=?")
       .run(JSON.stringify(body), jobId);
     vi.mocked(reason).mockReset().mockResolvedValue(response);
-    const complete = await (await call(env, resume, "POST", {})).json();
+    let complete = await (await call(env, resume, "POST", {})).json();
+    while (complete.continuation.stop_reason === "batch_pending")
+      complete = await (await call(env, resume, "POST", {})).json();
     expect(complete.continuation.completed_steps).toBe(6);
     expect(reason).toHaveBeenCalledTimes(5);
     const again = await (await call(env, resume, "POST", {})).json();

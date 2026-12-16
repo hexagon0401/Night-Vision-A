@@ -34,6 +34,7 @@ test("real route, SQLite reservations, six full role calls and map preview prese
         "utf8",
       ),
     );
+  let queries = 0;
   const DB = {
     prepare(sql: string) {
       return {
@@ -41,14 +42,17 @@ test("real route, SQLite reservations, six full role calls and map preview prese
           return {
             sql,
             async first() {
+              queries++;
               return db.prepare(sql).get(...args) ?? null;
             },
             async run() {
+              queries++;
               return {
                 meta: { changes: Number(db.prepare(sql).run(...args).changes) },
               };
             },
             async all() {
+              queries++;
               return { results: db.prepare(sql).all(...args) };
             },
           };
@@ -129,14 +133,23 @@ test("real route, SQLite reservations, six full role calls and map preview prese
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return (await reportRoute(request, env, new URL(request.url))).json();
+    const before = queries;
+    const response = await reportRoute(request, env, new URL(request.url));
+    expect(queries - before).toBeLessThanOrEqual(35); // leaves 15 queries for real auth/init/snapshot reads
+    return response.json();
   };
   try {
-    const report = await call("/api/v2/engine/reports", {
+    let report = await call("/api/v2/engine/reports", {
       event_id: legacy.case_id,
       analyze: true,
       deep: true,
     });
+    expect(report.continuation.completed_steps).toBe(1);
+    while (report.continuation.stop_reason === "batch_pending")
+      report = await call(
+        "/api/v2/engine/report-jobs/" + report.continuation.job_id + "/resume",
+        {},
+      );
     expect(report.continuation.completed_steps).toBe(6);
     expect(report.continuation.state).toBe("complete");
     expect(report.ai.analysis_format).toBe("nv-layers/1");

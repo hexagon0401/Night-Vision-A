@@ -87,6 +87,8 @@ export async function resumeInvestigationJob(env, user, jobId) {
       user.user_id,
       {
         rounds: job.rounds,
+        // A single role per Worker invocation leaves headroom under Free D1 limits.
+        maxSteps: 1,
         previous: job.steps,
         checkpoint: async (steps) => {
           job.steps = steps;
