@@ -1,16 +1,474 @@
-const node=(tag:string,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e;};
-const moduleNames:Record<string,string>={'source-destructor':'원문 분해','topic-miner':'주제 발굴','evidence-finder':'증거 검토','source-tracker':'출처 계보','source-finder':'원출처 탐색','movement-tracker':'이동 검토','source-catcher':'미확인 보도','chrono-search':'연대기','map-pointer':'위치 검토','hypothesis-lab':'가설·반증','maplizer':'지도 구성','visual-forensics':'영상 검증','diplomatic-reader':'외교 문서','corporate-tracer':'기업 관계','outreach-prep':'질의 준비'};
-export function enginePanel(host:HTMLElement,eventId:string){
- const abort=new AbortController();let result:any=null,disposed=false;
- const root=node('section','','nv-engine-panel'),heading=node('h3','NV Engine · 증거와 이상징후'),status=node('p','분석 자료를 불러오는 중입니다.','muted'),body=node('div');status.setAttribute('role','status');
- const actions=node('div','','event-actions'),analyze=node('button','NIM 해석 요청') as HTMLButtonElement,download=node('button','분석 JSON 저장') as HTMLButtonElement;download.disabled=true;actions.append(analyze,download);root.append(heading,status,actions,body);host.append(root);
- function render(d:any){result=d;download.disabled=false;status.textContent=d.detector.state==='published_python_engine'?`통계 후보 ${d.detector.candidates.length}건 · 국가 시계열 · 원인 미확정`:'기준선 수집 대기 · 사건 증거 검토만 제공';body.replaceChildren();
-  const callout=node('p','자료의 변화는 탐지 후보입니다. 사건의 원인·현재 위협을 확정하지 않습니다.','inline-notice');body.append(callout);
-  for(const a of d.detector.candidates.slice(-5)){const card=node('article','','engine-candidate');const detectorLabels:Record<string,string>={'median-mad':'평소 수준 대비 변화','cusum':'누적 변화 탐지','spatial-cluster':'지역별 변화 후보'};card.append(node('strong',detectorLabels[a.detector]??'통계 변화 후보'),node('p','과거 기준선과 비교해 보고된 수치의 변화를 검토합니다. 자료 수정과 보고 지연도 확인해야 합니다.'),node('small',`${String(a.window_start_utc??'').slice(0,10)} ~ ${String(a.window_end_utc??'').slice(0,10)} · 탐지 점수 ${a.score??'미상'} (위험 확률 아님)`));const raw=node('details');raw.append(node('summary','탐지 방법·계산 근거'),node('p',`${a.detector??'미상'} · ${a.baseline_description??'기준선 정보 없음'}`));card.append(raw);body.append(card);}
-  const ai=d.ai;if(ai.state==='available'&&ai.result){for(const [key,label] of [['summary','근거 요약'],['alternatives','대안 설명'],['counterevidence','반증'],['unknowns','미확인 사항']]){const section=node('section','','engine-section');section.append(node('h4',label));for(const item of ai.result[key]??[]){section.append(node('p',item.text));section.append(node('small','출처: '+item.source_ids.join(', ')));}body.append(section);}}else if(ai.state!=='not_requested')body.append(node('p','NIM 해석을 사용할 수 없습니다. 통계 탐지와 증거 검토 결과를 표시합니다.','inline-notice'));
-  const checks=node('details'),checksTitle=node('summary','모듈 실행 · 품질 검사');checks.append(checksTitle);for(const m of d.module_results){const row=node('div','','engine-module');row.append(node('strong',moduleNames[m.module.replace('nv2-','')]??m.module),node('span',m.status==='completed'?'처리 완료':m.status==='partial'?'자료 범위 내 검토':'추가 자료 필요',`badge ${m.status==='completed'?'status-good':'status-warning'}`));checks.append(row);}const gateLabels:Record<string,string>={G0:'조사 기간·범위',G1:'출처·인용 구간',G2:'독립 자료·상충 주장',G3:'사건 시각·연대기',G4:'수치·기준선',G5:'대안·반증',G6:'출처 내보내기',G7:'실제 실행 기록'};const gateStates:Record<string,string>={pass:'검사 완료',warning:'추가 확인 필요',blocked:'필수 자료 부족',not_applicable:'해당 없음'};for(const [gate,value] of Object.entries(d.quality_gate_results) as [string,any][])checks.append(node('p',`${gateLabels[gate]??gate} · ${gateStates[value.state]??'미확인'}`,'muted'));body.append(checks);
-  const sources=node('details');sources.append(node('summary',`출처 ${d.source_ledger.length}건 · 독립성 검증 별도`));for(const s of d.source_ledger){try{const u=new URL(s.url);if(u.protocol!=='https:'||u.username||u.password)continue;const a=document.createElement('a');a.href=u.href;a.textContent=s.publisher+' · '+s.source_id;a.target='_blank';a.rel='noopener noreferrer';sources.append(a);}catch{}}body.append(sources);
- }
- async function load(ai=false){analyze.disabled=true;status.textContent=ai?'NIM 해석 중 · 통계 결과는 유지됩니다.':'증거와 기준선을 확인하고 있습니다.';try{const r=await fetch('/api/v2/engine/investigate'+(ai?'':'?event='+encodeURIComponent(eventId)),{signal:abort.signal,credentials:'same-origin',...(ai?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event_id:eventId})}:{})});if(!r.ok)throw Error(r.status===401||r.status===403?'허용 계정으로 GitHub 로그인 후 사용할 수 있습니다.':'분석 자료를 불러오지 못했습니다.');const d=await r.json();if(!disposed)render(d);}catch(e){if(!disposed)status.textContent=(e as Error).message;}finally{analyze.disabled=false;}}
- analyze.onclick=()=>void load(true);download.onclick=()=>{if(!result)return;const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='NV-investigation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};void load();return ()=>{disposed=true;abort.abort();root.remove();};
+import {
+  previewInvestigation,
+  type InvestigationPreview,
+} from "../../../../shared/investigation-report.mjs";
+import type { Feature, Geometry } from "geojson";
+const node = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  text = "",
+  cls = "",
+) => {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = cls;
+  return element;
+};
+const issueLabels: Record<string, string> = {
+  baseline_unavailable: "비교 기준선 미확인",
+  source_text_unverified: "원문·독립성 검토 필요",
+  unsupported_map_geometry: "관측과 일치하지 않는 위치",
+  invalid_map_feature: "지도 항목 검증 실패",
+};
+export function enginePanel(
+  host: HTMLElement,
+  eventId: string,
+  applyMap: (
+    features: Feature<Geometry>[],
+    reportId: string | null,
+    report?: any,
+  ) => void = () => {},
+  previewMap: (features: Feature<Geometry>[], report?: any) => void = () => {},
+) {
+  const abort = new AbortController();
+  let disposed = false;
+  let result: any = null;
+  let preview: InvestigationPreview | null = null;
+  let busy = false;
+  let appliedReport: string | null = null;
+  const root = node("section", "", "nv-engine-panel");
+  root.setAttribute("aria-label", "NV 조사");
+  const status = node("p", "기존 근거를 확인하고 있습니다.", "engine-state");
+  status.setAttribute("role", "status");
+  const tabs = node("div", "", "investigation-tabs");
+  tabs.setAttribute("aria-label", "조사 단계");
+  tabs.setAttribute("role", "tablist");
+  const content = node("div", "", "investigation-content");
+  const actions = node("div", "", "event-actions");
+  const create = node("button", "보고서 만들기");
+  const analyze = node("button", "NIM 분석");
+  const deep = node("button", "심층 분석 · 3회");
+  const resume = node("button", "저장된 분석 재개");
+  const recover = node("button", "저장된 분석 찾기");
+  let savedJobId: string | null = null;
+  const download = node("button", "JSON 저장");
+  const mapPreview = node("button", "지도 미리보기");
+  const apply = node("button", "지도에 적용");
+  const clear = node("button", "적용 취소");
+  const stopLabels: Record<string, string> = {
+    ai_daily_budget_exhausted: "오늘의 AI 한도 소진",
+    ai_review_budget_exhausted: "오늘의 반증 검토 한도 소진",
+    nim_not_enabled: "NIM 연결·활성화 확인 필요",
+    nim_quota_or_model_unavailable: "모델 접근 또는 무료 한도 확인 필요",
+    ai_evidence_budget: "입력 자료 크기 제한",
+    analysis_unavailable: "분석 연결 확인 필요",
+  };
+  const previewHost = node("div", "", "report-preview");
+  previewHost.setAttribute("aria-live", "polite");
+  let active = "candidates";
+  const tabNames = [
+    ["candidates", "이상징후"],
+    ["evidence", "근거"],
+    ["report", "보고서·지도"],
+  ];
+  for (const [key, title] of tabNames) {
+    const button = node("button", title);
+    button.setAttribute("role", "tab");
+    button.onclick = () => {
+      active = key;
+      render();
+    };
+    button.dataset.tab = key;
+    tabs.append(button);
+  }
+  tabs.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = Array.from(tabs.querySelectorAll("button"));
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? 2
+          : (index + (event.key === "ArrowLeft" ? 2 : 1)) % 3;
+    buttons[next].click();
+    buttons[next].focus();
+  });
+  root.append(
+    node("h3", "NV 조사"),
+    status,
+    tabs,
+    content,
+    actions,
+    previewHost,
+  );
+  const advanced = node("details");
+  advanced.append(node("summary", "분석 옵션"), analyze, deep, recover, resume);
+  actions.append(create, download, mapPreview, apply, clear);
+  root.append(advanced);
+  host.append(root);
+  function controls() {
+    create.disabled = analyze.disabled = deep.disabled = busy;
+    resume.hidden =
+      !savedJobId &&
+      (!result?.continuation || result.continuation.state === "complete");
+    resume.disabled = busy;
+    const hasReport = result?.schema_version === "nv-investigation/2.1";
+    if (hasReport && !advanced.contains(create)) {
+      advanced.append(create);
+      create.textContent = "새 보고서 만들기";
+    }
+    mapPreview.hidden = !hasReport;
+    apply.hidden = !preview;
+    clear.hidden = !appliedReport;
+    download.hidden = !result;
+    recover.disabled = busy;
+    download.disabled = busy || !result;
+    mapPreview.disabled =
+      busy || result?.schema_version !== "nv-investigation/2.1";
+    apply.disabled =
+      busy ||
+      !preview ||
+      preview.validation.state !== "validated" ||
+      !preview.features.length;
+    clear.disabled = !appliedReport;
+    root.setAttribute("aria-busy", String(busy));
+  }
+  function section(title: string, texts: string[]) {
+    const section = node("section", "", "engine-section");
+    section.append(node("h4", title));
+    for (const text of texts) section.append(node("p", text));
+    content.append(section);
+  }
+  function render() {
+    content.replaceChildren();
+    for (const button of Array.from(tabs.querySelectorAll("button"))) {
+      const selected = button.dataset.tab === active;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    }
+    controls();
+    if (!result) return;
+    if (active === "candidates") {
+      const candidates = result.detector?.candidates ?? [];
+      section("탐지 결과", [
+        result.detector?.state === "published_python_engine"
+          ? `${candidates.length}개 후보 · 국가 시계열`
+          : "비교 기준선 미확인",
+      ]);
+      for (const candidate of candidates.slice(-20))
+        section(candidate.detector ?? "탐지 방법 미확인", [
+          candidate.baseline_description ?? "기준선 설명 미확인",
+          `${candidate.window_start_utc ?? "기간 미확인"} → ${candidate.window_end_utc ?? "미확인"}`,
+          `점수 ${candidate.score ?? "미확인"} · 위험 확률 미보정`,
+        ]);
+      if (!candidates.length)
+        section("검토 범위", [
+          "현재 결과에 후보가 없습니다. 자료 범위와 누락을 확인하세요.",
+        ]);
+      if (
+        result.ai?.analysis_format === "nv-layers/1" &&
+        result.ai.result?.sections
+      ) {
+        const sections = result.ai.result.sections;
+        section("종합 검토", [sections.L4]);
+        section("한계·미확인", [sections.RETRO]);
+        const phases = node("details");
+        phases.append(node("summary", "분석 레이어"));
+        for (const key of ["PLANNER", "L0", "L1", "L2", "L2.5", "L3"])
+          phases.append(node("h4", key), node("p", sections[key]));
+        content.append(phases);
+        const critic = [...(result.ai.iterations ?? [])]
+          .reverse()
+          .find(
+            (step: any) => step.role === "critic" && step.state === "validated",
+          );
+        if (critic?.result?.critique)
+          section("반증 검토", [critic.result.critique]);
+      } else if (result.ai?.result)
+        for (const [key, title] of [
+          ["summary", "해석"],
+          ["alternatives", "대안"],
+          ["counterevidence", "반증"],
+          ["unknowns", "미확인"],
+        ])
+          section(
+            title,
+            (result.ai.result[key] ?? []).map(
+              (item: any) => `${item.text} · ${item.source_ids.join(", ")}`,
+            ),
+          );
+      for (const hypothesis of result.hypotheses ?? [])
+        section(hypothesis.id, [
+          hypothesis.statement,
+          hypothesis.falsifier,
+          "검토 상태 " + hypothesis.status,
+        ]);
+    } else if (active === "evidence") {
+      for (const claim of result.claims ?? [])
+        section("주장 · " + claim.status, [
+          claim.statement,
+          "출처 " + (claim.source_ids ?? []).join(", "),
+        ]);
+      const sources = node("section", "", "engine-sources");
+      sources.append(node("h4", "출처"));
+      for (const source of result.source_ledger ?? []) {
+        try {
+          const url = new URL(source.url);
+          if (url.protocol !== "https:" || url.username || url.password)
+            continue;
+          const link = node("a", source.publisher + " · " + source.source_id);
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          sources.append(
+            link,
+            node(
+              "small",
+              source.quote_span
+                ? "인용 구간 있음 · 독립 검증 별도"
+                : "원문 인용·독립성 미확인",
+            ),
+          );
+        } catch {
+          /* Invalid source links never become clickable. */
+        }
+      }
+      content.append(sources);
+    } else {
+      section("형식화 보고서", [
+        result.report_id
+          ? "JSON 2.1 · 구조와 출처 참조 검증됨"
+          : "보고서를 만들면 검증된 JSON과 지도 미리보기를 사용할 수 있습니다.",
+        "지도 반영은 미리보기 후 직접 적용합니다.",
+      ]);
+      for (const issue of result.validation?.issues ?? [])
+        section(issue.state === "blocked" ? "차단" : "추가 검토", [
+          issueLabels[issue.code] ?? issue.code,
+        ]);
+      if (result.execution?.completed_at_utc)
+        section("보고서 시각", [
+          new Date(result.execution.completed_at_utc).toLocaleString("ko-KR", {
+            timeZone: "Asia/Seoul",
+          }) + " KST",
+        ]);
+      if (result.ai?.input_scope)
+        section("AI 검토 범위", [
+          `${result.ai.input_scope.candidate_ids.length}개 선택 후보 · ${result.ai.input_scope.source_ids.length}개 출처. 전체 후보 검토는 별도입니다.`,
+        ]);
+      const details = node("details");
+      details.append(node("summary", "실제 실행과 미실행 모듈"));
+      for (const module of result.module_results ?? [])
+        details.append(
+          node(
+            "p",
+            `${module.module.replace("nv2-", "")} · ${module.status === "blocked" ? "미실행 · 필수 자료 부족" : module.status === "partial" ? "부분 처리" : "어댑터 처리 완료"}`,
+          ),
+        );
+      if (result.report_id) {
+        const identity = node("details");
+        identity.append(
+          node("summary", "보고서 식별자"),
+          node("code", result.report_id),
+        );
+        content.append(identity);
+      }
+      for (const step of result.ai?.iterations ?? [])
+        details.append(
+          node(
+            "p",
+            `${step.round}회 · ${step.role === "analyst" ? "분석" : "반증"} · ${step.state} · ${step.model ?? "모델 미확인"} · 사용량 ${JSON.stringify(step.usage ?? null)}`,
+          ),
+        );
+      content.append(details);
+      if (result.continuation)
+        section("분석 진행", [
+          `${result.continuation.completed_steps}/${result.continuation.total_steps}단계`,
+          result.continuation.stop_reason
+            ? (stopLabels[result.continuation.stop_reason] ??
+              "분석 중단 · 실행 기록 확인 필요")
+            : "예정된 단계 완료",
+        ]);
+
+      section("실행 범위", [
+        "서버 어댑터 실행 · 외부 15개 플러그인 원격 실행 미연결",
+        "모델의 동의와 출처의 독립성은 별도로 검토합니다.",
+      ]);
+      if (result.execution?.ai?.state === "unavailable")
+        section("AI 중단", ["기존 근거와 통계 결과를 유지했습니다."]);
+    }
+  }
+  async function request(path: string, body?: unknown) {
+    const response = await fetch(path, {
+      signal: abort.signal,
+      credentials: "same-origin",
+      ...(body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+    });
+    if (!response.ok)
+      throw Error(
+        [401, 403].includes(response.status)
+          ? "허용 계정으로 로그인한 뒤 사용할 수 있습니다."
+          : response.status === 429
+            ? "사용 한도에 도달했습니다. 기존 결과를 유지합니다."
+            : "요청을 완료하지 못했습니다. 기존 결과를 유지합니다.",
+      );
+    return response.json();
+  }
+  async function run(operation: () => Promise<void>, message: string) {
+    if (busy || disposed) return;
+    busy = true;
+    status.textContent = message;
+    controls();
+    try {
+      await operation();
+    } catch (error) {
+      if (!disposed) status.textContent = (error as Error).message;
+    } finally {
+      busy = false;
+      if (!disposed) controls();
+    }
+  }
+  async function createReport(ai: boolean, deep = false) {
+    const next = await request("/api/v2/engine/reports", {
+      event_id: eventId,
+      analyze: ai,
+      deep,
+    });
+    if (disposed) return;
+    result = next;
+    preview = null;
+    previewMap([]);
+    previewHost.replaceChildren();
+    active = "report";
+    status.textContent =
+      ai && next.ai?.state !== "available"
+        ? "보고서 준비됨 · AI 결과는 보류 또는 사용 불가"
+        : "보고서 준비됨 · 지도 미적용";
+    render();
+  }
+  create.onclick = () =>
+    void run(() => createReport(false), "보고서를 구성하고 있습니다.");
+  const surface = host.closest(".monitor-evidence");
+  const hidden = () => {
+    preview = null;
+    previewMap([]);
+    previewHost.replaceChildren();
+    controls();
+  };
+  surface?.addEventListener("nv:surface-hidden", hidden);
+  analyze.onclick = () =>
+    void run(() => createReport(true), "NIM 분석 중 · 기존 결과를 유지합니다.");
+  deep.onclick = () =>
+    void run(
+      () => createReport(true, true),
+      "분석·반증 3회 진행 중 · 완료 단계는 저장됩니다.",
+    );
+  recover.onclick = () =>
+    void run(async () => {
+      const response = await request(
+        "/api/v2/engine/report-jobs?event=" + encodeURIComponent(eventId),
+      );
+      if (disposed) return;
+      savedJobId = response.job?.job_id ?? null;
+      status.textContent = savedJobId
+        ? "저장된 분석을 찾았습니다. 재개하면 완료된 단계를 재사용합니다."
+        : "저장된 분석이 없습니다.";
+    }, "저장된 실행 기록을 확인하고 있습니다.");
+  resume.onclick = () =>
+    void run(async () => {
+      const next = await request(
+        "/api/v2/engine/report-jobs/" +
+          encodeURIComponent(savedJobId ?? result.continuation.job_id) +
+          "/resume",
+        {},
+      );
+      if (disposed) return;
+      savedJobId = null;
+      result = next;
+      preview = null;
+      previewMap([]);
+      previewHost.replaceChildren();
+      status.textContent =
+        next.continuation.state === "complete"
+          ? "반복 분석 완료 · 독립 검증 별도"
+          : "부분 결과 저장 · 한도와 중단 사유를 확인하세요.";
+      render();
+    }, "저장된 단계부터 재개하고 있습니다.");
+  mapPreview.onclick = () => {
+    if (!result) return;
+    preview = previewInvestigation(result);
+    previewMap(
+      preview.features.map((feature) => ({
+        ...feature,
+        properties: { ...feature.properties, preview: true },
+      })),
+      result,
+    );
+    previewHost.replaceChildren(
+      node("strong", `미리보기 ${preview.features.length}개`),
+      node(
+        "p",
+        preview.validation.state === "validated"
+          ? preview.features.length
+            ? "근거에 연결된 지도 항목입니다. 적용하면 현재 지도에 표시됩니다."
+            : "표시할 관측 위치가 없습니다. 위치를 임의로 추가하지 않습니다."
+          : "보고서 검증 실패 · 지도 반영 차단",
+      ),
+    );
+    controls();
+  };
+  apply.onclick = () =>
+    void run(async () => {
+      const next = await request(
+        "/api/v2/engine/reports/" +
+          encodeURIComponent(result.report_id) +
+          "/map-apply",
+        {},
+      );
+      if (disposed) return;
+      applyMap(next.features, next.report_id, result);
+      previewMap([]);
+      appliedReport = next.report_id;
+      status.textContent = "현재 지도에 적용됨 · 새로고침 시 해제";
+    }, "지도 적용 권한과 보고서를 확인하고 있습니다.");
+  clear.onclick = () => {
+    applyMap([], appliedReport);
+    appliedReport = null;
+    status.textContent = "지도 적용 취소됨 · 보고서 보존";
+    controls();
+  };
+  download.onclick = () => {
+    if (!result) return;
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }),
+    );
+    const link = node("a");
+    link.href = url;
+    link.download = "NV-investigation.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  void run(async () => {
+    const data = await request(
+      "/api/v2/engine/investigate?event=" + encodeURIComponent(eventId),
+    );
+    if (!disposed) {
+      result = data;
+      status.textContent = "기존 근거 조회됨 · 보고서 미생성";
+      render();
+    }
+  }, "근거를 확인하고 있습니다.");
+  return () => {
+    disposed = true;
+    surface?.removeEventListener("nv:surface-hidden", hidden);
+    previewMap([]);
+    abort.abort();
+    root.remove();
+  };
 }

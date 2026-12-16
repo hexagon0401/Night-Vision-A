@@ -29,6 +29,7 @@ export const sharedMap: typeof createMap = (container, callbacks) => {
       event: (id) => current?.event?.(id),
       nearby: (id) => current?.nearby?.(id),
       object: (props) => current?.object?.(props),
+      evidence: (props) => current?.evidence?.(props),
     });
   else {
     map.resize?.();

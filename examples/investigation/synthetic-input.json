@@ -1,0 +1,64 @@
+{
+  "schema_version": "nv-investigation/2.0",
+  "synthetic": true,
+  "case_id": "event:synthetic-only",
+  "charter": {
+    "question": "SYNTHETIC ONLY — offline report and map contract example",
+    "window_start": "2026-01-01",
+    "window_end": "2026-01-02",
+    "publication_cutoff_utc": "2026-01-03T00:00:00Z"
+  },
+  "source_ledger": [
+    {
+      "source_id": "source:synthetic-only",
+      "url": "https://example.test/synthetic-only",
+      "publisher": "SYNTHETIC ONLY",
+      "published_at": null,
+      "retrieved_at": null,
+      "quote_span": null
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "claim:synthetic-only",
+      "statement": "Synthetic contract fixture, no real-world claim",
+      "status": "scenario",
+      "source_ids": [
+        "source:synthetic-only"
+      ]
+    }
+  ],
+  "module_results": [],
+  "map": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            0,
+            0
+          ]
+        },
+        "properties": {
+          "id": "event:synthetic-only",
+          "evidence_status": "scenario",
+          "source_ids": [
+            "source:synthetic-only"
+          ]
+        }
+      }
+    ]
+  },
+  "detector": {
+    "state": "waiting_for_baseline",
+    "candidates": [],
+    "warnings": [
+      "Synthetic fixture only."
+    ]
+  },
+  "ai": {
+    "state": "not_requested"
+  }
+}

@@ -1,7 +1,9 @@
+import {validateInvestigation} from '../../../../shared/investigation-report.mjs';
 import type {Feature,Geometry} from 'geojson';
-const statuses=['observed','documented','reported','inferred','scenario','unresolved'];
+const statuses=['observed','documented','reported','inferred','scenario','unresolved','refuted','disputed','unverified'];
 export function readEvidenceMap(value:any):Feature<Geometry>[] {
- if(!value||!['nv2-module/1.0','nv-investigation/2.0'].includes(value.schema_version))throw Error('NV2 모듈 또는 조사 JSON이 필요합니다.');
+ if(!value||!['nv2-module/1.0','nv-investigation/2.0','nv-investigation/2.1'].includes(value.schema_version))throw Error('NV2 모듈 또는 조사 JSON이 필요합니다.');
+ if(value.schema_version==='nv-investigation/2.1'&&validateInvestigation(value).state!=='validated')throw Error('보고서 참조·좌표 검증 실패');
  const ledger=value.source_ledger;if(!Array.isArray(ledger)||ledger.length>500)throw Error('출처 장부가 필요합니다.');
  const ids=new Set(ledger.filter(s=>{try{const u=new URL(s.url);return typeof s.source_id==='string'&&u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}).map(s=>s.source_id));
  const geo=value.map??value.result?.geojson??value.result;if(geo?.type!=='FeatureCollection'||!Array.isArray(geo.features)||geo.features.length>500)throw Error('최대 500개의 GeoJSON 지형 요소가 필요합니다.');

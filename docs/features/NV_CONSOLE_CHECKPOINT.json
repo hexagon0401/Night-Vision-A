@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "owner_review_pending",
+  "recorded_at_kst": "2026-12-16T10:09:52.894529+09:00",
+  "source_baseline_sha": "7be2e565157246f0994c187dd70bf05cd56edca5",
+  "preserved_work_branch_sha": "3440e752543e8095df98a1f782c9f6dc3ee0145b",
+  "implementation_branch": "feat/nv-investigation-console",
+  "owner_acceptance": null,
+  "historical_progress_sha256": "79ef6e41ddd3cec4e1cb38271412a39e92eec49a2d32c21a6298cff624b099a0",
+  "historical_progress_note": "Restored file predates conversational T01-T02D approvals. Preserved without acceptance changes. T03 evidence unavailable.",
+  "roadmap_related_tasks": [
+    "T01",
+    "T02",
+    "T04",
+    "T11",
+    "T21",
+    "T22",
+    "T25",
+    "T27",
+    "T28"
+  ],
+  "roadmap_acceptance_updates": [],
+  "not_implemented_roadmap_capabilities": [
+    "T19-T20 new baseline/calibration",
+    "T26 automatic retrieval"
+  ],
+  "production_changes": false,
+  "migration_changes": false,
+  "quota_policy_changes": false,
+  "receipt_binding": "Review artifact receipts.json binds git commit and source hashes."
+}

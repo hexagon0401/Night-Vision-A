@@ -40,6 +40,7 @@ export interface MapCallbacks {
   event?(id: string): void;
   nearby?(id:string):void;
   object?(props:Record<string,unknown>):void;
+  evidence?(props:Record<string,unknown>):void;
 }
 interface Marker {
   point: Point;
@@ -148,6 +149,8 @@ export function createMap(
     overlayReady = false;
   const needed = () =>
     Boolean(
+      data.evidenceFeatures?.length ||
+      data.footprints?.length ||
       data.ontologyFeatures?.features.length ||
       data.nearby?.length ||
       data.events?.length ||

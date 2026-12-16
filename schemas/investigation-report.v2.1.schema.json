@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nightvision.example/schemas/investigation-report.v2.1.schema.json",
+  "title": "NV Investigation 2.1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "report_id",
+    "case_id",
+    "charter",
+    "source_ledger",
+    "claims",
+    "observations",
+    "entities",
+    "evidence_links",
+    "relations",
+    "detector",
+    "hypotheses",
+    "execution",
+    "input_snapshot",
+    "validation",
+    "publication",
+    "map"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "nv-investigation/2.1"
+    },
+    "report_id": {
+      "type": "string",
+      "pattern": "^report:[a-f0-9]{64}$"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "charter": {
+      "type": "object",
+      "required": [
+        "question",
+        "publication_cutoff_utc",
+        "window_start",
+        "window_end"
+      ]
+    },
+    "source_ledger": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "url"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retrieved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": [
+          "claim_id",
+          "statement",
+          "status",
+          "source_ids"
+        ]
+      }
+    },
+    "observations": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": [
+          "observation_id",
+          "entity_id",
+          "geometry",
+          "source_ids",
+          "observed_at_utc",
+          "interval"
+        ]
+      }
+    },
+    "entities": {
+      "type": "array"
+    },
+    "evidence_links": {
+      "type": "array"
+    },
+    "relations": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "detector": {
+      "type": "object"
+    },
+    "hypotheses": {
+      "type": "array"
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "state",
+        "executor",
+        "started_at_utc",
+        "completed_at_utc",
+        "independent_verification"
+      ],
+      "properties": {
+        "independent_verification": {
+          "const": "unverified"
+        }
+      }
+    },
+    "input_snapshot": {
+      "type": "object",
+      "required": [
+        "hash",
+        "hash_status",
+        "source_ids",
+        "limitations"
+      ]
+    },
+    "validation": {
+      "type": "object",
+      "required": [
+        "state",
+        "issues"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "validated",
+            "blocked"
+          ]
+        }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "required": [
+        "state",
+        "scope",
+        "applied_at_utc"
+      ],
+      "properties": {
+        "state": {
+          "const": "not_applied"
+        },
+        "scope": {
+          "const": "user_session_map"
+        },
+        "applied_at_utc": {
+          "type": "null"
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "required": [
+        "type",
+        "features"
+      ],
+      "properties": {
+        "type": {
+          "const": "FeatureCollection"
+        },
+        "features": {
+          "type": "array",
+          "maxItems": 500
+        }
+      }
+    }
+  }
+}

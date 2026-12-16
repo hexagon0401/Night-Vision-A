@@ -114,23 +114,23 @@ export function accountControl(parent: HTMLElement) {
       image.alt = "";
       image.width = 18;
       image.height = 18;
-      a.append(
-        image,
-        document.createTextNode(
+      const label = document.createElement("span");
+      label.className="account-label";
+      label.textContent = (
           data.error
             ? "연결 확인 필요"
             : data.configured
               ? "GitHub 로그인"
-              : "로그인 연결 설정",
-        ),
+              : "로그인 연결 설정"
       );
+      a.setAttribute("aria-label",label.textContent);a.title=label.textContent;a.append(image,label);
       holder.append(a);
       return;
     }
     const menu = document.createElement("details");
     menu.className = "account-menu";
     const summary = document.createElement("summary");
-    summary.append(icon(UserRound), document.createTextNode(data.user.login));
+    const accountLabel=document.createElement("span");accountLabel.className="account-label";accountLabel.textContent=data.user.login;summary.setAttribute("aria-label","계정 "+data.user.login);summary.append(icon(UserRound),accountLabel);
     const settings = document.createElement("a");
     settings.href = "/setup.html";
     settings.append(icon(Settings), document.createTextNode("설정"));

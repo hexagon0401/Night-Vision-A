@@ -84,6 +84,8 @@ for (const width of [1440, 390])
     expect(eventLimits).toContain('100');
     await expect(page.locator(".monitor-summary")).toContainText("근거 검증을 통과하지 못해");
     await page.getByRole('tab',{name:'사건 목록'}).click();
+    await page.getByRole('button',{name:'기간·국가 필터',exact:true}).click();
+    await page.locator('.layer-control').getByText('기간·국가 필터',{exact:true}).click();
     await page.getByLabel('국가 선택').selectOption('SYNTHETIC TEST');
     await page.getByRole('button',{name:'조회',exact:true}).click();
     await expect.poll(()=>eventLimits.at(-1)).toBe('500');
@@ -112,7 +114,7 @@ for (const width of [1440, 390])
     await expect(
       detail.getByRole("link", { name: "관련 추이·Trace" }),
     ).toHaveAttribute("href", "/?case=live&id=case%3Aucdp%3Atest");
-    await detail.getByRole('button',{name:'NV 엔진으로 검토',exact:true}).click();await expect(detail.locator('.nv-engine-panel')).toContainText('통계 후보 0건');
+    await detail.getByRole('button',{name:'NV 엔진으로 검토',exact:true}).click();await expect(detail.locator('.nv-engine-panel')).toContainText('0개 후보');
     await detail.getByRole('button',{name:'사건 자료 탐색',exact:true}).click();
     await expect(detail.locator('.context-state')).toContainText('발견 0건');
     await detail.getByRole('tab',{name:'위성',exact:true}).click();
@@ -120,6 +122,7 @@ for (const width of [1440, 390])
     await page.screenshot({path:test.info().outputPath('nv-evidence-ui.png')});
     await detail.getByRole('button',{name:'닫기',exact:true}).click();
     await expect(detail).toBeHidden();
+    await page.getByText('지도 도구',{exact:true}).click();
     await page.getByText('사건 표시',{exact:true}).click();
     await page.getByLabel('사건 색상',{exact:true}).selectOption('amber');
     await page.getByLabel('사건 표시 크기',{exact:true}).selectOption('1.3');

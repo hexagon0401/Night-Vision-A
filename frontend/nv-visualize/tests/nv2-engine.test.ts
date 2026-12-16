@@ -11,3 +11,9 @@ test('only provider reported points are mapped; detector candidates retain origi
 test('imported relationships require source references and valid coordinates',()=>{
  const r=assembleInvestigation({...record,precision:1},null);r.map.features[0].properties.source_ids=['invented'];expect(()=>readEvidenceMap(r)).toThrow();r.map.features[0].properties.source_ids=[record.id];r.map.features[0].geometry.coordinates=[999,20];expect(()=>readEvidenceMap(r)).toThrow();
 });
+
+test('missing or malformed detector results are unknown rather than a completed zero-candidate analysis',()=>{
+ for(const payload of [{}, {analysis:{}}, {analysis:{anomalies:null}}, {analysis:{anomalies:{}}}]){
+  const result=assembleInvestigation(record,payload);expect(result.detector.state).toBe('waiting_for_baseline');expect(result.detector.warnings).toContain('Published country baseline unavailable');
+ }
+});

@@ -1,6 +1,7 @@
 export {TrafficHub} from './traffic-hub.js';
 import {trafficRoute} from './traffic-hub.js';
 import {ontologyRoute,syncOntology,ontologyStatus} from './ontology.js';
+import {reportRoute} from './investigation-reports.js';
 import {engineRoute} from './nv2-engine.js';
 import { nimKeys } from "./credentials.js";
 import {
@@ -71,6 +72,7 @@ export default {
         return await env.TRAFFIC_HUB.get(id).fetch(new Request(target,{method:config?'POST':'GET',...(config?{headers:{'Content-Type':'application/json'},body:JSON.stringify(command)}:{})}));
       }
       if(url.pathname.startsWith('/api/v2/ontology/')||url.pathname==='/api/v2/admin/ontology-sync')return await ontologyRoute(request,env,url);
+      if(url.pathname==='/api/v2/engine/report-jobs'||url.pathname.startsWith('/api/v2/engine/report-jobs/')||url.pathname==='/api/v2/engine/reports'||url.pathname.startsWith('/api/v2/engine/reports/'))return await reportRoute(request,env,url);
       if(['/api/v2/engine/modules','/api/v2/engine/investigate'].includes(url.pathname))return await engineRoute(request,env,url);
       if(url.pathname==='/api/v2/nearby')return await nearbyRoute(request,env,url);
       if(url.pathname==='/api/v2/nearby/webcam')return await webcamImage(request,env,url);

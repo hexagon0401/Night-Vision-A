@@ -1,0 +1,155 @@
+{
+  "schema_version": "nv-investigation/2.1",
+  "synthetic": true,
+  "case_id": "event:synthetic-only",
+  "charter": {
+    "question": "SYNTHETIC ONLY — offline report and map contract example",
+    "window_start": "2026-01-01",
+    "window_end": "2026-01-02",
+    "publication_cutoff_utc": "2026-01-03T00:00:00Z"
+  },
+  "source_ledger": [
+    {
+      "source_id": "source:synthetic-only",
+      "url": "https://example.test/synthetic-only",
+      "publisher": "SYNTHETIC ONLY",
+      "published_at": null,
+      "retrieved_at": null,
+      "quote_span": null
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "claim:synthetic-only",
+      "statement": "Synthetic contract fixture, no real-world claim",
+      "status": "scenario",
+      "source_ids": [
+        "source:synthetic-only"
+      ]
+    }
+  ],
+  "module_results": [],
+  "map": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            0,
+            0
+          ]
+        },
+        "properties": {
+          "id": "event:synthetic-only",
+          "evidence_status": "scenario",
+          "source_ids": [
+            "source:synthetic-only"
+          ],
+          "title": "Synthetic contract fixture, no real-world claim",
+          "observation_id": "observation:event:synthetic-only"
+        }
+      }
+    ]
+  },
+  "detector": {
+    "state": "waiting_for_baseline",
+    "candidates": [],
+    "warnings": [
+      "Synthetic fixture only."
+    ]
+  },
+  "ai": {
+    "state": "not_requested"
+  },
+  "data_origin": "synthetic",
+  "observations": [
+    {
+      "observation_id": "observation:event:synthetic-only",
+      "entity_id": "event:synthetic-only",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          0,
+          0
+        ]
+      },
+      "source_ids": [
+        "source:synthetic-only"
+      ],
+      "observed_at_utc": null,
+      "interval": {
+        "from": "2026-01-01",
+        "to": "2026-01-02"
+      },
+      "precision": "provider_reported_point"
+    }
+  ],
+  "evidence_links": [
+    {
+      "evidence_link_id": "claim:synthetic-only:source:synthetic-only",
+      "claim_id": "claim:synthetic-only",
+      "source_id": "source:synthetic-only",
+      "role": "MENTIONS",
+      "status": "scenario",
+      "quote_span": null
+    }
+  ],
+  "hypotheses": [],
+  "entities": [
+    {
+      "entity_id": "event:synthetic-only",
+      "kind": "event",
+      "status": "reported",
+      "source_ids": [
+        "source:synthetic-only"
+      ]
+    }
+  ],
+  "relations": null,
+  "relations_state": "not_evaluated",
+  "input_snapshot": {
+    "dataset_snapshot": null,
+    "hash": null,
+    "hash_status": "unknown",
+    "source_ids": [
+      "source:synthetic-only"
+    ],
+    "limitations": [
+      "Synthetic fixture only."
+    ]
+  },
+  "execution": {
+    "state": "partial",
+    "started_at_utc": "2026-01-03T00:00:00Z",
+    "completed_at_utc": "2026-01-03T00:00:00Z",
+    "executor": "bounded_server_adapters",
+    "ai": {
+      "state": "not_requested"
+    },
+    "modules": [],
+    "independent_verification": "unverified"
+  },
+  "publication": {
+    "state": "not_applied",
+    "scope": "user_session_map",
+    "applied_at_utc": null
+  },
+  "validation": {
+    "state": "validated",
+    "issues": [
+      {
+        "state": "warning",
+        "code": "baseline_unavailable",
+        "item_id": null
+      },
+      {
+        "state": "warning",
+        "code": "source_text_unverified",
+        "item_id": null
+      }
+    ]
+  },
+  "report_id": "report:4a521cd61506eb59bdc9dae5441b5e58bbcef4a8a186707435cf7ceead21541b"
+}

@@ -1,3 +1,4 @@
+import {installPanelHost} from '../ui/panel-host';
 import {mountOntology,isMappedLegacyEvent} from './ontology/workbench';
 import {readEvidenceMap} from './evidence-map';
 import {enginePanel} from './engine-panel';
@@ -80,7 +81,7 @@ export function mountMonitor(
   factory: typeof createMap = createMap,
 ): () => void {
   root.innerHTML =
-    '<main class="workspace monitor"><div class="map" role="region" aria-label="세계 분쟁 지도"></div><header class="topbar"><a class="brand" href="/?view=monitor"><img src="/branding/night-vision-logo.png" alt="네 렌즈의 NV 헬멧"/><span>NIGHT VISION<small>출처 기반 지속 감시</small></span></a><nav aria-label="감시 도구"></nav></header><div class="map-message" role="status"></div><section class="monitor-panel" aria-label="감시 현황"></section><section class="monitor-evidence" aria-label="사건 상세" hidden></section><footer class="statusbar"><span>REPORTED · UNCALIBRATED</span><span>OpenFreeMap · OpenStreetMap</span></footer></main>';
+    '<main class="workspace monitor"><div class="map" role="region" aria-label="세계 분쟁 지도"></div><header class="topbar"><a class="brand" href="/?view=monitor"><img src="/branding/night-vision-logo.png" alt="네 렌즈의 NV 헬멧"/><span>NIGHT VISION<small>출처 기반 지속 감시</small></span></a><nav aria-label="감시 도구"></nav></header><div class="map-message" role="status"></div><section class="monitor-panel" aria-label="감시 현황"></section><section class="monitor-evidence" aria-label="사건 상세" hidden></section><footer class="statusbar"><span>출처 기반 자료 · 해석은 검토 필요</span><span>OpenFreeMap · OpenStreetMap</span></footer></main>';
   const panel = root.querySelector<HTMLElement>(".monitor-panel")!,
     detail = root.querySelector<HTMLElement>(".monitor-evidence")!,
     nav = root.querySelector("nav")!,
@@ -91,6 +92,9 @@ export function mountMonitor(
   root.querySelector('main')!.append(notice);
   let ontologyUI:ReturnType<typeof mountOntology>|null=null;let ontologyFeatures:import("geojson").FeatureCollection<import("geojson").Geometry>={type:"FeatureCollection",features:[]};let ontologySelection:string|null=null;let ontologyEnabled=false;
   let disposeContext=()=>{};let disposeEngine=()=>{};let evidenceFeatures:import("geojson").Feature<import("geojson").Geometry>[]=[];let layerEvents=true;let layerPoints:LayerPoint[]=[];let layerFootprints:any[]=[];
+  let appliedReportData:any=null,previewReportData:any=null,importedReportData:any=null;
+  let reportFeatures:import('geojson').Feature<import('geojson').Geometry>[]=[];
+  let previewFeatures:import('geojson').Feature<import('geojson').Geometry>[]=[];
   let nearbyItems:{id:string;lat:number;lon:number;kind:string}[]=[];
   let disposeNearby=()=>{};
   let records: EventRecord[] = [],
@@ -115,6 +119,7 @@ export function mountMonitor(
         : "상세 지도 연결 실패 · 윤곽 지도 표시 중";
     },
     object:(props)=>ontologyUI?.selectFeature(props),
+    evidence:(props)=>showEvidenceFeature(props),
     nearby:(id)=>root.querySelector('main')?.dispatchEvent(new CustomEvent('nv:nearby-pick',{detail:id})),
     event: (id) => {
       const r = records.find((r) => r.id === id);
@@ -164,10 +169,44 @@ export function mountMonitor(
       utilityItems.append(node);
   utility.append(utilityTitle, utilityItems);
   utilityItems.append(link('베타 비교','/?view=beta'));
-  const mapImport=document.createElement('input');mapImport.type='file';mapImport.accept='.json,application/json';mapImport.hidden=true;mapImport.setAttribute('aria-label','NV2 근거 지도 JSON');mapImport.onchange=async()=>{const file=mapImport.files?.[0];if(!file)return;message.hidden=false;try{if(file.size>2000000)throw Error('2MB 이하 JSON을 선택하세요.');evidenceFeatures=readEvidenceMap(JSON.parse(await file.text()));updateMap();message.textContent=`근거 지도 ${evidenceFeatures.length}개 표시 · 파일 출처는 별도 검증 필요`;}catch(e){message.textContent=(e as Error).message;}mapImport.value='';};utilityItems.append(button('NV2 근거 지도 가져오기',()=>mapImport.click()),mapImport,button('가져온 근거 지도 지우기',()=>{evidenceFeatures=[];updateMap();}));
+  const evidenceInfo=el('section','','monitor-evidence');evidenceInfo.hidden=true;evidenceInfo.setAttribute('aria-label','지도 근거 상세');root.querySelector('main')!.append(evidenceInfo);
+  function showEvidenceFeature(props:Record<string,unknown>){
+    let ids:unknown=props.source_ids;try{if(typeof ids==='string')ids=JSON.parse(ids);}catch{ids=[];}
+    const sourceIds=Array.isArray(ids)?ids.filter((id):id is string=>typeof id==='string'):[];
+    const report=props.imported_unverified?importedReportData:props.preview?previewReportData:appliedReportData;
+    const previous=Array.from(root.querySelectorAll<HTMLElement>('.monitor-evidence,.monitor-panel')).find(panel=>panel!==evidenceInfo&&!panel.hidden);const savedPreview=[...previewFeatures],savedReport=previewReportData,selection=selected?.id;
+    const header=el('header','','inspector-header');header.append(el('h2','지도 근거'),button('지도 근거 닫기',()=>{evidenceInfo.hidden=true;if(previous?.isConnected&&selection===selected?.id){previous.hidden=false;previewFeatures=savedPreview;previewReportData=savedReport;updateMap();}}));
+    const labels:Record<string,string>={observed:'관측',documented:'문서화',reported:'공급원 보고',inferred:'추론',scenario:'시나리오',refuted:'반박됨',unresolved:'미해결',unverified:'미검증',disputed:'상충'};
+    evidenceInfo.replaceChildren(header,el('h3',String(props.title??props.id??'근거 항목')),el('p',props.preview?'미리보기 · 아직 적용되지 않음':'개인 지도에 표시된 근거'),el('p',labels[String(props.evidence_status)]??'근거 상태 미확인'));
+    for(const id of sourceIds){const source=report?.source_ledger?.find((s:any)=>s.source_id===id);evidenceInfo.append(el('p',source?.publisher??'출처'),el('small',id));if(source)try{const u=new URL(source.url);if(u.protocol==='https:'&&!u.username&&!u.password&&!Array.from(u.searchParams.keys()).some(key=>/^(key|api_key|token|access_token|authorization|signature)$/i.test(key))){const a=link('원출처 열기',u.href);a.target='_blank';a.rel='noopener noreferrer';evidenceInfo.append(a);}}catch{}}
+    evidenceInfo.append(el('small','지도 위치와 출처 연결은 독립 사실 검증을 뜻하지 않습니다.'));evidenceInfo.hidden=false;
+  }
+  const importPanel=el('section','','monitor-evidence report-import-panel');importPanel.hidden=true;importPanel.setAttribute('aria-label','지도 파일 미리보기');root.querySelector('main')!.append(importPanel);
+  importPanel.addEventListener('nv:surface-hidden',()=>{previewFeatures=[];updateMap();});
+  const closeImport=()=>{importPanel.hidden=true;previewFeatures=[];updateMap();};
+  const mapImport=el('input');mapImport.type='file';mapImport.accept='.json,application/json';mapImport.hidden=true;mapImport.setAttribute('aria-label','NV2 근거 지도 JSON');
+  mapImport.onchange=async()=>{
+    const file=mapImport.files?.[0];if(!file)return;message.hidden=false;
+    try{
+      if(file.size>2000000)throw Error('2MB 이하 JSON을 선택하세요.');
+      const importedDocument=JSON.parse(await file.text());const imported=readEvidenceMap(importedDocument);importedReportData=importedDocument;
+      previewFeatures=imported.map(feature=>({...feature,properties:{...feature.properties,preview:true,imported_unverified:true}}));updateMap();
+      const header=el('header','','inspector-header'),close=button('파일 미리보기 닫기',closeImport);header.append(el('h2','지도 파일 미리보기'),close);
+      const apply=button('개인 지도에 적용',()=>{evidenceFeatures=imported.map(feature=>({...feature,properties:{...feature.properties,imported_unverified:true}}));closeImport();message.textContent=`개인 파일 ${imported.length}개 적용 · 원출처 독립 검증 미수행`;});
+      apply.disabled=!user;const note=el('p',`${imported.length}개 항목 · 형식과 참조 검사 완료. 원출처 독립 검증은 별도입니다.`);
+      importPanel.replaceChildren(header,note,apply);if(!user)importPanel.append(link('로그인 후 적용','/api/auth/github'));importPanel.hidden=false;
+      utility.open=false;message.textContent='파일 미리보기 · 아직 적용되지 않았습니다.';
+    }catch(error){previewFeatures=[];updateMap();message.textContent=(error as Error).message;}
+    mapImport.value='';
+  };
+  utilityItems.append(button('NV2 근거 지도 가져오기',()=>mapImport.click()),mapImport,button('가져온 근거 지도 지우기',()=>{evidenceFeatures=[];closeImport();updateMap();}));
   const nearbyButton=button('주변 현황',()=>{panel.hidden=true;detail.hidden=true;disposeNearby();const opened=mountNearby(root.querySelector('main')!,map,(items)=>{nearbyItems=items;updateMap();});disposeNearby=opened;});
+  nearbyButton.prepend(icon(MapPin));nearbyButton.setAttribute('aria-label','주변 현황');
   nav.append(nearbyButton,utility);
+  utilityItems.append(button('주변 현황',()=>nearbyButton.click()));
   if (account) nav.append(account);
+  const openMapTools=()=>{panel.hidden=true;detail.hidden=true;const tools=root.querySelector<HTMLDetailsElement>('.layer-control');if(tools){tools.open=true;tools.querySelector<HTMLElement>('summary')?.focus();}};
+  utilityItems.append(button('지도 필터·레이어',openMapTools));
   const country = document.createElement("select");
   country.setAttribute("aria-label", "국가 선택");
   const all = el("option", "전 세계");
@@ -184,7 +223,7 @@ export function mountMonitor(
     country,
     from,
     to,
-    button("조회", () => void loadEvents()),
+    button("조회", () => {void loadEvents().then(()=>{const tools=root.querySelector<HTMLDetailsElement>('.layer-control');if(tools)tools.open=false;panel.hidden=false;setPanelTab('events');});}),
   );
   const resultList = el("div", "", "monitor-events"),
     status = el("div", "", "monitor-status"),
@@ -193,12 +232,13 @@ export function mountMonitor(
   const tabs=el('div','','monitor-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','감시 패널');
   const overviewPane=el('div'),eventsPane=el('div'),aiPane=el('div'),statistics=el('div','','monitor-statistics');
   const panes={overview:overviewPane,events:eventsPane,ai:aiPane};
-  function setPanelTab(name:keyof typeof panes){for(const [key,pane] of Object.entries(panes)){pane.hidden=key!==name;const tab=tabs.querySelector<HTMLButtonElement>(`[data-tab="${key}"]`);if(tab){tab.setAttribute('aria-selected',String(key===name));tab.tabIndex=key===name?0:-1;}}panel.scrollTop=0;}
+  function setPanelTab(name:keyof typeof panes){for(const [key,pane] of Object.entries(panes)){pane.hidden=key!==name;const tab=tabs.querySelector<HTMLButtonElement>(`[data-tab="${key}"]`);if(tab){tab.setAttribute('aria-selected',String(key===name));tab.tabIndex=key===name?0:-1;}}panel.scrollTop=0;const body=panel.querySelector('.panel-body');if(body)body.scrollTop=0;}
   for(const [key,label] of [['overview','현황 요약'],['events','사건 목록'],['ai','AI 해석']] as const){
     const tab=button(label,()=>setPanelTab(key));tab.dataset.tab=key;tab.setAttribute('role','tab');tab.id='monitor-tab-'+key;tab.setAttribute('aria-controls','monitor-pane-'+key);tabs.append(tab);
     const pane=panes[key];pane.id='monitor-pane-'+key;pane.setAttribute('role','tabpanel');pane.setAttribute('aria-labelledby',tab.id);
   }
   tabs.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const buttons=Array.from(tabs.querySelectorAll<HTMLButtonElement>('button'));const current=buttons.indexOf(document.activeElement as HTMLButtonElement);const next=e.key==='Home'?0:e.key==='End'?2:(current+(e.key==='ArrowLeft'?2:1))%3;buttons[next].click();buttons[next].focus();});
+  const search=el('input');search.type='search';search.placeholder='사건 검색';search.setAttribute('aria-label','현재 자료의 사건 검색');search.oninput=()=>{const text=search.value.trim().toLocaleLowerCase();for(const row of Array.from(resultList.querySelectorAll<HTMLElement>('[data-event-id]')))row.hidden=!!text&&!row.textContent?.toLocaleLowerCase().includes(text);};eventsPane.append(button('기간·국가 필터',openMapTools),search);
   overviewPane.append(status,statistics);eventsPane.append(filters,resultList);aiPane.append(el('h2','자료 기반 AI 해석','section-label'),summary);
   panel.append(panelHeader,tabs,overviewPane,eventsPane,aiPane);setPanelTab('overview');
   const updateMap = () =>
@@ -206,7 +246,7 @@ export function mountMonitor(
       ontologyFeatures:layerEvents?ontologyFeatures:{...ontologyFeatures,features:ontologyFeatures.features.filter(f=>(f.properties?.kind??f.properties?.object_kind)!=='event')},selectedObject:ontologySelection,
       nearby:[...layerPoints,...nearbyItems].filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i),
       footprints:layerFootprints,
-      evidenceFeatures,
+      evidenceFeatures:[...evidenceFeatures,...reportFeatures,...previewFeatures],
       candidates: [],
       links: [],
       selected: selected?.id ?? null,
@@ -240,7 +280,7 @@ export function mountMonitor(
   paletteSelect.onchange=()=>{palette=paletteSelect.value as EventPalette;savePreference('nv-event-palette',palette);updateLegend();updateMap();for(const r of records){const dot=resultList.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(r.id)}"] .event-swatch`);if(dot)dot.style.background=eventAppearance(r,palette).color;}};
   scaleSelect.onchange=()=>{markerScale=Number(scaleSelect.value);savePreference('nv-event-scale',scaleSelect.value);updateMap();};
   legendBody.append(el('strong','사망자 최적 추정치'),keys,paletteLabel,scaleLabel,el('p','사건별 보고 추정치 기준입니다. 위험도·분쟁 전체 규모·위치 오차 반경을 나타내지 않습니다.'));
-  legend.append(legendBody);root.querySelector('main')!.append(legend);updateLegend();
+  legend.append(legendBody);const mapTools=root.querySelector('.layer-control');if(mapTools){mapTools.append(legend);legend.classList.add('legend-in-tools');const filterSection=el('details');filterSection.append(el('summary','기간·국가 필터'),filters);mapTools.append(filterSection);}else root.querySelector('main')!.append(legend);updateLegend();
   const escapeSelection=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!detail.hidden)clearSelection();};
   root.addEventListener('keydown',escapeSelection);
   function displayAI(parent: HTMLElement, data: any) {
@@ -343,7 +383,7 @@ export function mountMonitor(
     detail.append(actions);
     const contextHost=el('div'),investigate=button('사건 자료 탐색',()=>{investigate.disabled=true;disposeContext=contextDrawer(contextHost,r.id,r.hash);contextHost.scrollIntoView({block:'nearest',behavior:'instant'});});
     investigate.className='investigate-button';const copy=button('링크 복사',()=>{const url=new URL(window.location.href);url.searchParams.set('view','monitor');url.searchParams.set('event',r.id);void navigator.clipboard.writeText(url.href).then(()=>copy.textContent='복사됨').catch(()=>copy.textContent='링크 복사 실패');});
-    const contextActions=el('div','','event-actions');contextActions.append(investigate,copy);detail.append(contextActions,contextHost);const engineHost=el('div');const engineButton=button('NV 엔진으로 검토',()=>{engineButton.disabled=true;disposeEngine();disposeEngine=enginePanel(engineHost,r.id);});contextActions.prepend(engineButton);detail.append(engineHost);
+    const contextActions=el('div','','event-actions');contextActions.append(investigate,copy);detail.append(contextActions,contextHost);const engineHost=el('div');const engineButton=button('NV 엔진으로 검토',()=>{engineButton.disabled=true;disposeEngine();disposeEngine=enginePanel(engineHost,r.id,(features,_id,report)=>{reportFeatures=features;appliedReportData=report??null;updateMap();},(features,report)=>{previewFeatures=features;previewReportData=report??null;updateMap();});});contextActions.prepend(engineButton);detail.append(engineHost);
     const provenance=el('details','','event-disclosure verification');const provenanceTitle=el('summary','출처·검증 정보');provenanceTitle.prepend(icon(ShieldCheck));provenance.append(provenanceTitle);
     const facts=el('dl','','event-facts');
     for(const [k,v] of [['자료 버전',`${r.kind.toUpperCase()} ${r.version??'미제공'}`],['자료 구분',r.dataset==='candidate'?'잠정 자료 (Candidate)':r.dataset==='annual'?'연간 확정 자료':'미제공'],['원본 사건 ID',r.upstream_id??r.id],['수집 시각',when(r.acquired_at??null)],['진행 상태','미확인 · 기록 날짜는 현재 상태를 뜻하지 않음'],['원본 해시',r.hash]])facts.append(el('dt',k),el('dd',v));
@@ -500,11 +540,13 @@ export function mountMonitor(
       }
     }
   }
+  const disposePanels=installPanelHost(root);
   void refresh();
   const timer = setInterval(() => void refresh(), 300000);
   const authChanged = () => void refresh();
   window.addEventListener("nv:auth-change", authChanged);
   return () => {
+    disposePanels();
     disposeContext();
     disposeNearby();
     destroyed = true;

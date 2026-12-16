@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "recorded_at_kst": "2026-12-16T10:09:52.894529+09:00",
+  "historical_ledger_status": "not_available_in_restored_checkout",
+  "findings": [
+    {
+      "id": "UI-compact-layout",
+      "state": "resolved_local",
+      "evidence": "10 viewport browser regressions including original nine and 320x400."
+    },
+    {
+      "id": "UI-panel-ownership",
+      "state": "resolved_local",
+      "evidence": "Single header, 44px close, independent scroll, Escape, focus, expanded surface background inert."
+    },
+    {
+      "id": "UI-late-response",
+      "state": "resolved_local",
+      "evidence": "Beta selection/refresh race and stale image URL error regression tests."
+    },
+    {
+      "id": "REPORT-reference-integrity",
+      "state": "resolved_local",
+      "evidence": "Shared schema/domain checks, SQL snapshot binding, source-cutoff and geometry references."
+    },
+    {
+      "id": "MAP-evidence-only",
+      "state": "resolved_local",
+      "evidence": "Native rendered feature picking with no source events in a real Chromium browser."
+    },
+    {
+      "id": "NIM-loop-recovery",
+      "state": "resolved_local",
+      "evidence": "Six full synthetic role calls, actual SQLite quota counts/leases, checkpoint/resume/cache."
+    },
+    {
+      "id": "NIM-live-access",
+      "state": "release_gate",
+      "reason": "No actual NVIDIA API calls performed; configured models and keys require authorized operational check."
+    },
+    {
+      "id": "AUTH-production",
+      "state": "release_gate",
+      "reason": "OAuth/authorization local integration passed; live login not exercised."
+    },
+    {
+      "id": "PROVIDERS-production",
+      "state": "release_gate",
+      "reason": "All browser and engine tests used fixtures; no production source calls."
+    },
+    {
+      "id": "SAFARI-WEBKIT",
+      "state": "release_gate",
+      "reason": "Installed Playwright has no WebKit executable; actual Safari unverified."
+    },
+    {
+      "id": "ZOOM-200",
+      "state": "release_gate",
+      "reason": "Isolated chrome.tabs.setZoom attempt blocked because the extension serviceworker did not start. No CSS/DPR substitute."
+    },
+    {
+      "id": "PHYSICAL-accessibility",
+      "state": "release_gate",
+      "reason": "No physical-device assistive technology verification."
+    },
+    {
+      "id": "T03-historical-review",
+      "state": "unverified",
+      "reason": "Prior archive/commit unavailable in restored checkout; independent approval not reconstructed."
+    },
+    {
+      "id": "DETECTOR-calibration",
+      "state": "unverified",
+      "reason": "Existing deterministic detector reused; no new measured false-positive or predictive accuracy claim."
+    }
+  ]
+}

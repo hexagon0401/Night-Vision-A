@@ -94,3 +94,16 @@ test('partial ontology backfill preserves legacy events and avoids only matching
  const legacy={id:'ucdp:42',upstream_id:'42',version:'26.1'};const feature:any={type:'Feature',geometry:{type:'Point',coordinates:[1,2]},properties:{kind:'event',object_id:'event:ucdp:42@26.1',legacy_event_id:'ucdp:42'}};
  expect(isMappedLegacyEvent(legacy,{type:'FeatureCollection',features:[]})).toBe(false);expect(isMappedLegacyEvent(legacy,{type:'FeatureCollection',features:[feature]})).toBe(true);feature.properties.object_id='event:ucdp:42@25.1';expect(isMappedLegacyEvent(legacy,{type:'FeatureCollection',features:[feature]})).toBe(false);feature.geometry=null;expect(isMappedLegacyEvent(legacy,{type:'FeatureCollection',features:[feature]})).toBe(false);
 });
+
+test('late failure from an old preview cannot revoke the new image URL',async()=>{
+ const create=vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new');const revoke=vi.fn();
+ Object.defineProperty(URL,'createObjectURL',{configurable:true,value:create});Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:revoke});
+ vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,blob:async()=>new Blob(['synthetic-image'],{type:'image/png'})})));
+ const host=document.createElement('div');document.body.append(host);const view=mountDossier(host,()=>{},()=>{});const d=dossier('satellite_scene:synthetic:test');d.object.kind='satellite_scene';
+ try{
+  view.render({phase:'loaded',pick:{object_id:d.object.entity_id,kind:'satellite_scene'},dossier:d});
+  const button=Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='위성 사진 보기')!;button.click();await vi.waitFor(()=>expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:old'));
+  const old=host.querySelector('img')!;button.click();await vi.waitFor(()=>expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:new'));
+  old.dispatchEvent(new Event('error'));expect(revoke).not.toHaveBeenCalledWith('blob:new');expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:new');
+ }finally{view.dispose();expect(revoke).toHaveBeenCalledWith('blob:new');Reflect.deleteProperty(URL,'createObjectURL');Reflect.deleteProperty(URL,'revokeObjectURL');}
+});
