@@ -105,3 +105,17 @@ def test_analyze_cli_writes_valid_enriched_case_and_refuses_overwrite(tmp_path):
     assert len(enriched.anomalies)==3
     again=subprocess.run(command,capture_output=True,text=True)
     assert again.returncode==1 and 'FileExistsError' in again.stderr
+
+
+@pytest.mark.parametrize('season,step', [('none', 1), ('hour_of_day_utc', 24)])
+def test_rolling_baseline_evicts_old_samples_per_bucket(case, season, step):
+    seed = case.observations[0]
+    case.claims = []
+    case.observations = [seed.model_copy(update={
+        'observation_id': f'rolling:{i}',
+        'observed_at_utc': seed.observed_at_utc + timedelta(hours=i),
+        'value': float(100 if i == 6*step else 10),
+    }) for i in range(6*step + 1)]
+    config = DetectionConfig(min_history=4, history_window=4, seasonality=season)
+    spike, = analyze(case, config).anomalies
+    assert spike.observation_ids == [f'rolling:{i*step}' for i in range(2, 7)]

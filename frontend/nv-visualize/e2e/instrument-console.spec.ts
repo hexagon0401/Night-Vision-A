@@ -60,6 +60,22 @@ for (const [width, height] of viewports)
     await page.goto("/?view=monitor");
     const login = page.getByRole("link", { name: "GitHub 로그인" });
     await expect(login).toBeVisible();
+    if(width===390||width===1440||width===320){
+      const find=page.getByRole("button",{name:"사건 검색",exact:true});
+      await find.click();
+      const input=page.getByRole("searchbox",{name:"현재 자료의 사건 검색"});
+      await expect(input).toBeFocused();
+      await input.fill("no-result");
+      await expect(page.getByText("검색 결과가 없습니다.",{exact:false})).toBeVisible();
+      await input.fill("SYNTHETIC 2026");
+      await page.locator("[data-event-id]").click();
+      await page.getByRole("button",{name:"사건 목록",exact:true}).click();
+      await expect(input).toHaveValue("SYNTHETIC 2026");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("/");
+      await expect(input).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
     const header = await page.locator(".topbar").boundingBox();
     const account = await login.boundingBox();
     expect(header!.x).toBeGreaterThanOrEqual(0);
@@ -174,6 +190,34 @@ for (const width of [1440, 390])
         "/api/v2/engine/investigate": {
           ...report,
           schema_version: "nv-investigation/2.0",
+          charter: { geography: fixture.country },
+          detector: {
+            state: "published_python_engine",
+            observations: [3, 5, 4, 2, 12].map((value, i) => ({
+              observation_id: String(i),
+              value,
+              unit: "events/day",
+              entity_id: "synthetic",
+              observed_at_utc:
+                [
+                  "2026-10-27",
+                  "2026-10-28",
+                  "2026-10-29",
+                  "2026-10-31",
+                  fixture.day,
+                ][i] + "T00:00:00Z",
+              metric: "reported_conflict_events",
+            })),
+            candidates: [
+              {
+                detector: "median-mad",
+                observation_ids: ["0", "1", "2", "3", "4"],
+                window_start_utc: "2026-10-27T00:00:00Z",
+                window_end_utc: fixture.day + "T00:00:00Z",
+                score: 8,
+              },
+            ],
+          },
         },
       };
       return route.fulfill({ json: values[url.pathname] ?? {} });
@@ -188,6 +232,59 @@ for (const width of [1440, 390])
       .click();
     const engine = detail.getByRole("region", { name: "NV 조사", exact: true });
     await expect(engine).toContainText("기존 근거 조회됨");
+    const highlight = engine.getByRole("button", { name: "지도에서 1건 강조" });
+    await expect(engine).toContainText("중앙값 3.5건");
+    await engine.getByText("지도에 표시할 사건", { exact: true }).click();
+    await expect(engine.locator(".nv-signal")).toContainText("ucdp:synthetic");
+    await engine.getByText("지도에 표시할 사건", { exact: true }).click();
+    await highlight.focus();
+    await page.keyboard.press("Enter");
+    await expect(highlight).toHaveAttribute("aria-pressed", "true");
+    await expect(engine.locator(".signal-bars i")).toHaveCount(5);
+    await expect
+      .poll(() => engine.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await highlight.scrollIntoViewIfNeeded();
+    if (width < 768)
+      expect((await detail.boundingBox())!.y).toBeGreaterThan(350);
+    await expect(page.locator('[data-map-ready="true"]')).toBeVisible();
+    const { default: sharp } = await import("sharp");
+    // Check the actual ring in the unobscured map, excluding the panel and chart.
+    const box = (await detail.boundingBox())!;
+    const clip =
+      width < 768
+        ? { x: 50, y: 140, width: width - 100, height: Math.floor(box.y) - 152 }
+        : {
+            x: Math.ceil(box.x + box.width) + 10,
+            y: 150,
+            width: width - Math.ceil(box.x + box.width) - 80,
+            height: 600,
+          };
+    await expect
+      .poll(
+        async () => {
+          const pixels = await sharp(await page.screenshot({ clip }))
+            .removeAlpha()
+            .raw()
+            .toBuffer();
+          let count = 0;
+          for (let i = 0; i < pixels.length; i += 3)
+            if (
+              Math.abs(pixels[i] - 237) < 4 &&
+              Math.abs(pixels[i + 1] - 195) < 4 &&
+              Math.abs(pixels[i + 2] - 137) < 4
+            )
+              count++;
+          return count;
+        },
+        { timeout: 10000 },
+      )
+      .toBeGreaterThan(45);
+    await page.screenshot({
+      path: test.info().outputPath("signal-" + width + ".png"),
+    });
+    await highlight.click();
+    await expect(highlight).toHaveAttribute("aria-pressed", "false");
     expect(reportWrites).toBe(0);
     expect(applications).toBe(0);
     await engine
@@ -266,13 +363,11 @@ test("evidence-only file preview renders and can be picked without any source ev
   await expect(page.locator(".monitor-notice")).toContainText(
     "기존 자료 미확인",
   );
-  await page
-    .getByLabel("NV2 근거 지도 JSON", { exact: true })
-    .setInputFiles({
-      name: "synthetic-report.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(report),
-    });
+  await page.getByLabel("NV2 근거 지도 JSON", { exact: true }).setInputFiles({
+    name: "synthetic-report.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(report),
+  });
   const preview = page.getByRole("region", { name: "지도 파일 미리보기" });
   await expect(preview).toBeVisible();
   const info = page.getByRole("region", { name: "지도 근거 상세" });

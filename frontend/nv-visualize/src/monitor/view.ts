@@ -11,7 +11,7 @@ import {contextDrawer} from "./context/drawer";
 import { accountControl, readSession } from "../ui/controls";
 import { createMap, type MapPort } from "../map/renderer";
 import {icon} from "../ui/controls";
-import {X, ArrowUpRight, MapPin, CalendarDays, Users, ShieldCheck, FileText, ChevronRight, BrainCircuit, Activity} from "lucide";
+import {X, ArrowUpRight, MapPin, CalendarDays, Users, ShieldCheck, FileText, ChevronRight, BrainCircuit, Activity, Search, ArrowLeft, ListFilter, Copy} from "lucide";
 import {type EventRecord,type EventPalette,eventAppearance,eventMagnitude,eventPeriod,conflictLabel,magnitudeLabels} from "./events";
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -138,7 +138,9 @@ export function mountMonitor(
     link("USGS Alpha", "/?case=alpha"),
     button("현황", () => {
       disposeNearby();
-      panel.hidden = !panel.hidden;
+      const wasOpen=!panel.hidden&&!overviewPane.hidden;
+      panel.hidden=wasOpen;
+      if(!wasOpen)setPanelTab("overview");
     }),
     button("새로고침", () => void refresh()),
     button("NIM 연결 진단", () => {
@@ -203,7 +205,38 @@ export function mountMonitor(
   const nearbyButton=button('주변 현황',()=>{panel.hidden=true;detail.hidden=true;disposeNearby();const opened=mountNearby(root.querySelector('main')!,map,(items)=>{nearbyItems=items;updateMap();});disposeNearby=opened;});
   nearbyButton.prepend(icon(MapPin));nearbyButton.setAttribute('aria-label','주변 현황');
   nav.append(nearbyButton,utility);
-  utilityItems.append(button('주변 현황',()=>nearbyButton.click()));
+  const goEvents=button('사건 검색',()=>{
+    disposeNearby();
+    utility.open=false;
+    panel.hidden=false;
+    setPanelTab('events');
+    queueMicrotask(()=>search.focus());
+  });
+  goEvents.className='go-events';
+  goEvents.prepend(icon(Search));
+  goEvents.append(el('kbd','/'));
+  goEvents.setAttribute('aria-label','사건 검색');
+  goEvents.setAttribute('aria-keyshortcuts','/');
+  const navStatus=nav.querySelector<HTMLButtonElement>(':scope > button')!;
+  navStatus.className='go-status';
+  nearbyButton.className='go-nearby';
+  nav.prepend(goEvents);
+  utilityItems.addEventListener('click',e=>{
+    if((e.target as Element).closest('a,button')) utility.open=false;
+  });
+  const dismissMenu=(e:Event)=>{
+    if(utility.open&&!utility.contains(e.target as Node))utility.open=false;
+    const menu=account?.querySelector<HTMLDetailsElement>('.account-menu');
+    if(menu?.open&&!menu.contains(e.target as Node))menu.open=false;
+  };
+  const shortcut=(e:KeyboardEvent)=>{
+    if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.repeat||
+       (e.target as Element)?.closest?.('input,select,textarea,[contenteditable]')||goEvents.closest('[inert]'))return;
+    e.preventDefault();
+    goEvents.click();
+  };
+  document.addEventListener('pointerdown',dismissMenu);
+  document.addEventListener('keydown',shortcut);
   if (account) nav.append(account);
   const openMapTools=()=>{panel.hidden=true;detail.hidden=true;const tools=root.querySelector<HTMLDetailsElement>('.layer-control');if(tools){tools.open=true;tools.querySelector<HTMLElement>('summary')?.focus();}};
   utilityItems.append(button('지도 필터·레이어',openMapTools));
@@ -238,15 +271,46 @@ export function mountMonitor(
     const pane=panes[key];pane.id='monitor-pane-'+key;pane.setAttribute('role','tabpanel');pane.setAttribute('aria-labelledby',tab.id);
   }
   tabs.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const buttons=Array.from(tabs.querySelectorAll<HTMLButtonElement>('button'));const current=buttons.indexOf(document.activeElement as HTMLButtonElement);const next=e.key==='Home'?0:e.key==='End'?2:(current+(e.key==='ArrowLeft'?2:1))%3;buttons[next].click();buttons[next].focus();});
-  const search=el('input');search.type='search';search.placeholder='사건 검색';search.setAttribute('aria-label','현재 자료의 사건 검색');search.oninput=()=>{const text=search.value.trim().toLocaleLowerCase();for(const row of Array.from(resultList.querySelectorAll<HTMLElement>('[data-event-id]')))row.hidden=!!text&&!row.textContent?.toLocaleLowerCase().includes(text);};eventsPane.append(button('기간·국가 필터',openMapTools),search);
-  overviewPane.append(status,statistics);eventsPane.append(filters,resultList);aiPane.append(el('h2','자료 기반 AI 해석','section-label'),summary);
+  const search=el('input');
+  search.type='search';
+  search.placeholder='국가, 사건명, 날짜 검색';
+  search.setAttribute('aria-label','현재 자료의 사건 검색');
+  const tally=el('span','','search-tally');
+  tally.setAttribute('role','status');
+  const noMatch=el('p','검색 결과가 없습니다. 검색어나 필터를 바꿔 보세요.','muted');
+  noMatch.hidden=true;
+  const reset=button('초기화',()=>{search.value='';filterRows();search.focus();});
+  const filterRows=()=>{
+    const terms=search.value.trim().toLocaleLowerCase().split(/\s+/);
+    let visible=0;
+    for(const row of Array.from(resultList.querySelectorAll<HTMLElement>('[data-event-id]'))){
+      row.hidden=!terms.every(term=>row.dataset.search?.includes(term));
+      if(!row.hidden)visible++;
+    }
+    reset.hidden=!search.value;
+    noMatch.hidden=!records.length||visible>0;
+    tally.textContent=search.value?visible+' / '+records.length+'건':records.length+'건';
+  };
+  search.oninput=filterRows;
+  const filterButton=button('기간·국가 필터',openMapTools);
+  filterButton.prepend(icon(ListFilter));
+  const searchBar=el('div','','event-search');
+  searchBar.append(icon(Search),search,reset);
+  const resultsBar=el('div','','result-tools');
+  resultsBar.append(tally,filterButton);
+  eventsPane.append(searchBar,resultsBar,noMatch);
+  filterRows();
+  overviewPane.append(statistics,status);eventsPane.append(filters,resultList);aiPane.append(el('h2','자료 기반 AI 해석','section-label'),summary);
   panel.append(panelHeader,tabs,overviewPane,eventsPane,aiPane);setPanelTab('overview');
+  const signalChanges=new EventTarget();
+  let highlights: EventRecord[] = [];
   const updateMap = () =>
     map.update({
       ontologyFeatures:layerEvents?ontologyFeatures:{...ontologyFeatures,features:ontologyFeatures.features.filter(f=>(f.properties?.kind??f.properties?.object_kind)!=='event')},selectedObject:ontologySelection,
       nearby:[...layerPoints,...nearbyItems].filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i),
       footprints:layerFootprints,
       evidenceFeatures:[...evidenceFeatures,...reportFeatures,...previewFeatures],
+      signalPoints: layerEvents ? highlights.map(r=>[r.lon!,r.lat!]) : [],
       candidates: [],
       links: [],
       selected: selected?.id ?? null,
@@ -265,7 +329,7 @@ export function mountMonitor(
           ...eventAppearance(r,palette,markerScale),
         })),
     });
-  const disposeLayers=layerControl(root.querySelector('main')!,map,(events,points,footprints)=>{layerEvents=events;layerPoints=points;layerFootprints=footprints;updateMap();},(type)=>{disposeNearby();panel.hidden=true;detail.hidden=true;disposeNearby=mountNearby(root.querySelector('main')!,map,(items)=>{nearbyItems=items;updateMap();},type);});
+  const disposeLayers=layerControl(root.querySelector('main')!,map,(events,points,footprints)=>{if(layerEvents!==events){layerEvents=events;signalChanges.dispatchEvent(new Event("change"));}layerPoints=points;layerFootprints=footprints;updateMap();},(type)=>{disposeNearby();panel.hidden=true;detail.hidden=true;disposeNearby=mountNearby(root.querySelector('main')!,map,(items)=>{nearbyItems=items;updateMap();},type);});
   ontologyUI=mountOntology(root.querySelector('main')!,map,(features,selected,enabled)=>{ontologyFeatures=features;ontologySelection=selected;ontologyEnabled=enabled;updateMap();},()=>{panel.hidden=true;detail.hidden=true;disposeNearby();});
   const legend=el('details','','event-legend');
   const legendTitle=el('summary','사건 표시');legendTitle.prepend(icon(Activity));legend.append(legendTitle);
@@ -346,9 +410,20 @@ export function mountMonitor(
     updateMap();syncSelection();
     const header=el('div','','inspector-header');
     const close=button('닫기',clearSelection);close.className='icon-button';close.prepend(icon(X));
-    header.append(el('span','사건 상세','eyebrow'),close);
+    const back=button('사건 목록',()=>{
+      const id=r.id;
+      clearSelection();
+      panel.hidden=false;
+      setPanelTab('events');
+      const row=Array.from(resultList.querySelectorAll<HTMLButtonElement>('[data-event-id]')).find(item=>item.dataset.eventId===id&&!item.hidden);
+      queueMicrotask(()=>(row??search).focus());
+    });
+    back.className='event-back';
+    back.prepend(icon(ArrowLeft));
+    close.dataset.panelClose='true';
+    header.append(back,close);
     const badges=el('div','','event-badges');
-    badges.append(el('span','선택됨','badge badge-selected'),el('span',r.kind.toUpperCase(),'badge'),el('span','기록된 사건','badge badge-recorded'),el('span','현재 상태 미확인','badge badge-unknown'));
+    badges.append(el('span','선택됨','badge badge-selected'),el('span',r.kind.toUpperCase(),'badge'),el('span','현재 상태 미확인','badge badge-unknown'));
     const h=el('h2',r.title,'event-title');h.tabIndex=-1;
     const meta=el('div','','event-meta');
     const place=el('span',r.country);place.prepend(icon(MapPin));const date=el('span',eventPeriod(r));date.prepend(icon(CalendarDays));meta.append(place,date);
@@ -381,9 +456,35 @@ export function mountMonitor(
     const c=cases.find(c=>c.country===r.country);
     if(c) {const trace=link('관련 추이·Trace','/?case=live&id='+encodeURIComponent(c.id));trace.append(icon(ChevronRight));actions.append(trace);}
     detail.append(actions);
-    const contextHost=el('div'),investigate=button('사건 자료 탐색',()=>{investigate.disabled=true;disposeContext=contextDrawer(contextHost,r.id,r.hash);contextHost.scrollIntoView({block:'nearest',behavior:'instant'});});
+    const contextHost=el('div'),investigate=button('사건 자료 탐색',()=>{detail.dispatchEvent(new Event('nv:surface-hidden'));engineHost.hidden=true;contextHost.hidden=false;investigate.disabled=true;engineButton.disabled=false;if(contextHost.childElementCount){contextHost.scrollIntoView({block:'nearest'});return;}disposeContext=contextDrawer(contextHost,r.id,r.hash);contextHost.scrollIntoView({block:'nearest',behavior:'instant'});});
     investigate.className='investigate-button';const copy=button('링크 복사',()=>{const url=new URL(window.location.href);url.searchParams.set('view','monitor');url.searchParams.set('event',r.id);void navigator.clipboard.writeText(url.href).then(()=>copy.textContent='복사됨').catch(()=>copy.textContent='링크 복사 실패');});
-    const contextActions=el('div','','event-actions');contextActions.append(investigate,copy);detail.append(contextActions,contextHost);const engineHost=el('div');const engineButton=button('NV 엔진으로 검토',()=>{engineButton.disabled=true;disposeEngine();disposeEngine=enginePanel(engineHost,r.id,(features,_id,report)=>{reportFeatures=features;appliedReportData=report??null;updateMap();},(features,report)=>{previewFeatures=features;previewReportData=report??null;updateMap();});});contextActions.prepend(engineButton);detail.append(engineHost);
+    const contextActions=el('div','','event-actions');contextActions.append(investigate,copy);detail.append(contextActions,contextHost);const engineHost=el('div');const engineButton=button('NV 엔진으로 검토',()=>{engineButton.disabled=true;investigate.disabled=false;contextHost.hidden=true;engineHost.hidden=false;if(engineHost.childElementCount){engineHost.querySelector<HTMLElement>('[aria-selected=true]')?.focus();return;}disposeEngine();disposeEngine=enginePanel(engineHost,r.id,(features,_id,report)=>{reportFeatures=features;appliedReportData=report??null;updateMap();},(features,report)=>{previewFeatures=features;previewReportData=report??null;updateMap();},{
+      changes:signalChanges,
+      records:()=>layerEvents ? records : [],
+      highlight:rows=>{
+        if(destroyed || (!rows.length && !highlights.length))return;
+        highlights=rows;
+        updateMap();
+        detail.toggleAttribute("data-signal-map",rows.length>0);
+        if(rows.length){
+          detail.querySelector<HTMLButtonElement>(".panel-expand[aria-expanded=true]")?.click();
+          const rect=detail.getBoundingClientRect();
+          const mobile=window.innerWidth<768;
+          map.focus(rows.map(row=>[row.lon!,row.lat!]),false,{
+            left:mobile?0:rect.right,bottom:mobile?window.innerHeight-rect.top:44
+          });
+        }
+      }
+    });
+    engineHost.querySelector<HTMLElement>('[role="tab"]')?.focus();
+    });engineButton.prepend(icon(BrainCircuit));
+    engineButton.className='engine-launch';
+    investigate.prepend(icon(Search));
+    copy.prepend(icon(Copy));
+    actions.append(copy);
+    contextActions.classList.add('event-primary');
+    contextActions.prepend(engineButton);
+    type.after(contextActions,engineHost,contextHost);
     const provenance=el('details','','event-disclosure verification');const provenanceTitle=el('summary','출처·검증 정보');provenanceTitle.prepend(icon(ShieldCheck));provenance.append(provenanceTitle);
     const facts=el('dl','','event-facts');
     for(const [k,v] of [['자료 버전',`${r.kind.toUpperCase()} ${r.version??'미제공'}`],['자료 구분',r.dataset==='candidate'?'잠정 자료 (Candidate)':r.dataset==='annual'?'연간 확정 자료':'미제공'],['원본 사건 ID',r.upstream_id??r.id],['수집 시각',when(r.acquired_at??null)],['진행 상태','미확인 · 기록 날짜는 현재 상태를 뜻하지 않음'],['원본 해시',r.hash]])facts.append(el('dt',k),el('dd',v));
@@ -400,7 +501,9 @@ export function mountMonitor(
     if(focusMap&&r.lat!==null&&r.lon!==null)map.focus([[r.lon,r.lat]]);
     if(focusMap)h.focus({preventScroll:true});
   }
+  let queryRevision=0;
   async function loadEvents() {
+    const revision=++queryRevision;
     const params = new URLSearchParams();
     params.set('limit',country.value||from.value||to.value?'500':'100');
     if (country.value) params.set("country", country.value);
@@ -408,21 +511,19 @@ export function mountMonitor(
     if (to.value) params.set("to", to.value);
     try {
       const d = await api("/api/v2/events?" + params);
-      if (destroyed) return;
+      if (destroyed || revision!==queryRevision) return;
+      const changed=records.length!==d.records.length || records.some((r,i)=>r.id!==d.records[i].id || r.hash!==d.records[i].hash);
       records = d.records;
+      if(changed)signalChanges.dispatchEvent(new Event("change"));
       if(selected) {
         const current=records.find(r=>r.id===selected!.id);
-        if(current)showEvent(current,false);else clearSelection();
+        if(!current)clearSelection();else if(current.hash!==selected.hash)showEvent(current,false);
       }
       updateMap();
-      resultList.replaceChildren(
-        el(
-          "p",
-          `${records.length}건${d.limited ? " · 표시 제한 있음, 국가·기간을 좁혀주세요." : ""}`,
-        ),
-      );
+      resultList.replaceChildren();
+      if(d.limited)resultList.append(el('small','일부 자료만 표시 중 · 국가나 기간을 좁혀 보세요.'));
       for (const r of records) {
-        const row=button('',()=>showEvent(r));row.className='event-list-card';row.dataset.eventId=r.id;
+        const row=button('',()=>showEvent(r));row.className='event-list-card';row.dataset.eventId=r.id;row.dataset.search=[r.country,r.title,r.day,r.id,conflictLabel(r)].join(' ').toLocaleLowerCase();
         row.setAttribute('aria-label',`${r.day} · ${r.title}`);
         const top=el('div','','event-list-meta');const dot=el('span','','event-swatch');dot.style.background=eventAppearance(r,palette).color;
         top.append(dot,el('span',r.country),el('time',r.day));
@@ -430,6 +531,7 @@ export function mountMonitor(
         row.append(top,el('strong',r.title,'event-list-title'),bottom);resultList.append(row);
       }
       syncSelection();
+      filterRows();
       if (!records.length)
         resultList.append(
           el(
@@ -438,6 +540,7 @@ export function mountMonitor(
           ),
         );
     } catch (e) {
+      if(destroyed || revision!==queryRevision)return;
       resultList.textContent = "자료 조회 불가: " + (e as Error).message;
     }
   }
@@ -497,6 +600,7 @@ export function mountMonitor(
           card.append(head,count,el('p',`${m.coverage_start??'?'} ~ ${m.coverage_end??'?'}`,'muted'),el('small','자료가 다루는 기간 · 현재의 실시간 상황을 뜻하지 않음'));status.append(card);
         }
         const lastRun=d.runs?.[0];
+        notice.dataset.state=!d.providers.length?'unknown':d.stale?'delayed':'ready';
         notice.textContent=!d.providers.length?'기존 자료 미확인 · 연결 확인':d.stale?'최근 완료 실행 확인 필요 · 현황 보기':'감시 현황 보기 · 기존 자료 있음';
         if(!d.providers.length){status.append(el('p','기존 자료를 확인할 수 없습니다. 수집 및 연결 상태를 확인하세요.','inline-notice'));const workflow=link('GitHub 감시 실행·설정 열기','https://github.com/hexagon0401/Night-Vision-A/actions/workflows/monitor.yml');workflow.target='_blank';workflow.rel='noopener noreferrer';status.append(workflow);}
         const invalidEstimates=d.providers.reduce((n:number,p:any)=>n+(p.metadata.invalid_fatality_estimates??0),0);
@@ -546,6 +650,8 @@ export function mountMonitor(
   const authChanged = () => void refresh();
   window.addEventListener("nv:auth-change", authChanged);
   return () => {
+    document.removeEventListener('pointerdown',dismissMenu);
+    document.removeEventListener('keydown',shortcut);
     disposePanels();
     disposeContext();
     disposeNearby();

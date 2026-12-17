@@ -1,5 +1,5 @@
 """Causal-in-time robust baselines, two-sided CUSUM and sourced-point clusters."""
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import timedelta
 import hashlib
 import json
@@ -67,11 +67,15 @@ def analyze(case: CaseBundle, config: DetectionConfig | None = None) -> Analysis
     anomalies, warnings = [], []
     insufficient = 0
     for key in sorted(series):
-        history, upper, lower = [], 0.0, 0.0
+        history = defaultdict(lambda: deque(maxlen=config.history_window))
+        sufficient = False
+        upper = lower = 0.0
         cooldown = 0
         for row in series[key]:
-            cohort = [p for p in history if config.seasonality == 'none' or p.observed_at_utc.hour == row.observed_at_utc.hour][-config.history_window:]
+            bucket = None if config.seasonality == 'none' else row.observed_at_utc.hour
+            cohort = history[bucket]
             if len(cohort) >= config.min_history:
+                sufficient = True
                 center = median(p.value for p in cohort)
                 spread = max(1.4826 * median(abs(p.value-center) for p in cohort), config.scale_floor)
                 z = (row.value-center) / spread
@@ -81,14 +85,14 @@ def analyze(case: CaseBundle, config: DetectionConfig | None = None) -> Analysis
                     detector = 'median-mad' if abs(z) >= config.mad_threshold else 'cusum' if max(upper, -lower) >= config.cusum_threshold else None
                     if detector:
                         score = abs(z) if detector == 'median-mad' else max(upper, -lower)
-                        anomalies.append(make_anomaly(detector, cohort+[row], score,
+                        anomalies.append(make_anomaly(detector, [*cohort, row], score,
                             f'Prior-only rolling median={center:g}; robust scale={spread:g}; metric={key[1]}; unit={key[2]}; seasonality={config.seasonality}; uncalibrated candidate', config))
                         cooldown = config.cooldown_points
                         upper = lower = 0.0
                 else:
                     cooldown -= 1
-            history.append(row)
-        if not any(len([p for p in series[key][:i] if config.seasonality=='none' or p.observed_at_utc.hour==o.observed_at_utc.hour]) >= config.min_history for i,o in enumerate(series[key])):
+            cohort.append(row)
+        if not sufficient:
             insufficient += 1
     # Latest sourced observation per entity; repeated samples of one sensor are not many entities.
     located = [o for o in rows if o.location and o.location.role=='verified']

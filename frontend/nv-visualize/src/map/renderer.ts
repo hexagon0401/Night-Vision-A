@@ -10,6 +10,7 @@ export interface MapData {
   evidenceFeatures?:import("geojson").Feature<import("geojson").Geometry>[];
   footprints?: {id:string;geometry:import("geojson").Polygon|import("geojson").MultiPolygon}[];
   nearby?: {id:string; lat:number; lon:number; kind:string;selected?:boolean;ship_type?:number;aircraft_type?:string|null;heading_deg?:number|null;course_deg?:number|null}[];
+  signalPoints?: Point[];
   events?: { id: string; lat: number; lon: number; precision: number; color?: string; radius?: number }[];
   candidates: Candidate[];
   links: CandidateLink[];
@@ -24,7 +25,7 @@ export interface MapPort {
   center(): {lat:number; lon:number};
   bounds?(): [number,number,number,number];
   update(data: MapData): void;
-  focus(points: Point[], animate?: boolean): void;
+  focus(points: Point[], animate?: boolean, inset?: {left:number;bottom:number}): void;
   stop?(): void;
   resize?(): void;
   project(point: Point): { x: number; y: number };
@@ -153,6 +154,7 @@ export function createMap(
       data.footprints?.length ||
       data.ontologyFeatures?.features.length ||
       data.nearby?.length ||
+      data.signalPoints?.length ||
       data.events?.length ||
       data.trace?.point ||
       (data.links.length && data.showLinks) ||
@@ -258,9 +260,17 @@ export function createMap(
     resize() {
       map.resize();
     },
-    focus(points) {
+    focus(points, _animate, inset) {
       if (!points.length) return;
       // Instant selection avoids queuing intermediate zoom tiles on slower GPUs.
+      if (inset) {
+        const bounds=new maplibregl.LngLatBounds(points[0],points[0]);
+        for (const point of points) bounds.extend(point);
+        map.fitBounds(bounds,{duration:0,maxZoom:7,padding:{
+          top:80,right:40,left:inset.left+36,bottom:inset.bottom+36
+        }});
+        return;
+      }
       if (points.length === 1) map.jumpTo({center:points[0],zoom:7});
       else {
         const bounds=new maplibregl.LngLatBounds(points[0],points[0]);

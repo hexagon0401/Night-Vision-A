@@ -1,3 +1,4 @@
+import { signalIndex, signalView, type SignalMap } from "./signal";
 import {
   previewInvestigation,
   type InvestigationPreview,
@@ -19,6 +20,7 @@ const issueLabels: Record<string, string> = {
   unsupported_map_geometry: "관측과 일치하지 않는 위치",
   invalid_map_feature: "지도 항목 검증 실패",
 };
+let panelSequence = 0;
 export function enginePanel(
   host: HTMLElement,
   eventId: string,
@@ -28,6 +30,7 @@ export function enginePanel(
     report?: any,
   ) => void = () => {},
   previewMap: (features: Feature<Geometry>[], report?: any) => void = () => {},
+  signalMap?: SignalMap,
 ) {
   const abort = new AbortController();
   let disposed = false;
@@ -43,6 +46,18 @@ export function enginePanel(
   tabs.setAttribute("aria-label", "조사 단계");
   tabs.setAttribute("role", "tablist");
   const content = node("div", "", "investigation-content");
+  content.id = "nv-signals-" + ++panelSequence;
+  content.setAttribute("role", "tabpanel");
+  content.tabIndex = 0;
+  function resetSignals() {
+    signalMap?.highlight([]);
+    content
+      .querySelectorAll(".nv-signal")
+      .forEach((section) => section.dispatchEvent(new Event("refresh")));
+  }
+  signalMap?.changes.addEventListener("change", resetSignals, {
+    signal: abort.signal,
+  });
   const actions = node("div", "", "event-actions");
   const create = node("button", "보고서 만들기");
   const analyze = node("button", "NIM 분석");
@@ -78,6 +93,8 @@ export function enginePanel(
       active = key;
       render();
     };
+    button.id = content.id + "-" + key;
+    button.setAttribute("aria-controls", content.id);
     button.dataset.tab = key;
     tabs.append(button);
   }
@@ -142,6 +159,8 @@ export function enginePanel(
     content.append(section);
   }
   function render() {
+    signalMap?.highlight([]);
+    content.setAttribute("aria-labelledby", content.id + "-" + active);
     content.replaceChildren();
     for (const button of Array.from(tabs.querySelectorAll("button"))) {
       const selected = button.dataset.tab === active;
@@ -157,12 +176,37 @@ export function enginePanel(
           ? `${candidates.length}개 후보 · 국가 시계열`
           : "비교 기준선 미확인",
       ]);
-      for (const candidate of candidates.slice(-20))
-        section(candidate.detector ?? "탐지 방법 미확인", [
-          candidate.baseline_description ?? "기준선 설명 미확인",
-          `${candidate.window_start_utc ?? "기간 미확인"} → ${candidate.window_end_utc ?? "미확인"}`,
-          `점수 ${candidate.score ?? "미확인"} · 위험 확률 미보정`,
-        ]);
+      const lookup = signalIndex(result.detector);
+      const entries = candidates.slice(-20).reverse();
+      for (const [i, candidate] of entries.entries()) {
+        const signal =
+          result.detector.state === "published_python_engine"
+            ? lookup(candidate)
+            : null;
+        const item = node("details", "", "signal-entry");
+        item.open = i === 0;
+        const label = signal
+          ? signal.date + " · " + signal.label
+          : (candidate.detector ?? "탐지 방법 미확인");
+        item.append(node("summary", label));
+        if (signal)
+          item.append(signalView(signal, result.charter?.geography, signalMap));
+        const audit = node("details", "", "signal-audit");
+        audit.append(
+          node(
+            "summary",
+            "탐지 근거 · " + (candidate.detector ?? "방법 미확인"),
+          ),
+          node("p", candidate.baseline_description ?? "기준선 설명 미확인"),
+          node(
+            "p",
+            `${candidate.window_start_utc ?? "기간 미확인"} → ${candidate.window_end_utc ?? "미확인"}`,
+          ),
+          node("p", `점수 ${candidate.score ?? "미확인"} · 위험 확률 미보정`),
+        );
+        item.append(audit);
+        content.append(item);
+      }
       if (!candidates.length)
         section("검토 범위", [
           "현재 결과에 후보가 없습니다. 자료 범위와 누락을 확인하세요.",
@@ -393,6 +437,7 @@ export function enginePanel(
     void run(() => createReport(false), "보고서를 구성하고 있습니다.");
   const surface = host.closest(".monitor-evidence");
   const hidden = () => {
+    resetSignals();
     preview = null;
     previewMap([]);
     previewHost.replaceChildren();
@@ -492,6 +537,7 @@ export function enginePanel(
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  render();
   void run(async () => {
     const data = await request(
       "/api/v2/engine/investigate?event=" + encodeURIComponent(eventId),
@@ -504,6 +550,7 @@ export function enginePanel(
   }, "근거를 확인하고 있습니다.");
   return () => {
     disposed = true;
+    signalMap?.highlight([]);
     surface?.removeEventListener("nv:surface-hidden", hidden);
     previewMap([]);
     abort.abort();

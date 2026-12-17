@@ -47,7 +47,7 @@ export const sharedMap: typeof createMap = (container, callbacks) => {
     center: () => instance.center(),
     bounds: () => instance.bounds?.() ?? [-180,-85,180,85],
     update: (d) => instance.update(d),
-    focus: (p, a) => instance.focus(p, a),
+    focus: (p, a, inset) => instance.focus(p, a, inset),
     stop: () => instance.stop?.(),
     project: (p) => instance.project(p),
     destroy() {

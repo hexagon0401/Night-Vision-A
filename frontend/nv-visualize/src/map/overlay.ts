@@ -7,7 +7,7 @@ import type { Point } from "../cases/model";
 // One MapLibre context for basemap, events and Trace. No second WebGL canvas.
 export function attachOverlay(map: LibreMap, callbacks: MapCallbacks, onReady: () => void) {
   const source = "nv-overlay",trafficSource="nv-traffic";
-  const ids = ["nv-ontology-fill","nv-ontology-outline","nv-ontology-points","nv-ontology-selected","nv-evidence-points","nv-evidence-lines","nv-evidence-areas","nv-footprints","nv-direct", "nv-inferred", "nv-scenario", "nv-events", "nv-nearby", "nv-traffic-icons", "nv-traffic-selected", "nv-event-selection", "nv-markers", "nv-counts"];
+  const ids = ["nv-ontology-fill","nv-ontology-outline","nv-ontology-points","nv-ontology-selected","nv-evidence-points","nv-evidence-lines","nv-evidence-areas","nv-footprints","nv-direct", "nv-inferred", "nv-scenario", "nv-events", "nv-nearby", "nv-traffic-icons", "nv-traffic-selected", "nv-event-selection", "nv-signal", "nv-markers", "nv-counts"];
   const pendingIcons=new Set<string>(),failedIcons=new Set<string>();
   const loadIcon=(id:string)=>{if(map.hasImage?.(id)||pendingIcons.has(id)||failedIcons.has(id))return;pendingIcons.add(id);map.loadImage(`${import.meta.env.BASE_URL}assets/nightvision/minimal-v2/png/48/${id}.png`).then(({data})=>{if(destroyed)return;if(!map.hasImage(id))map.addImage(id,data,{pixelRatio:2});lastRendered=undefined;if(latest)render(latest);}).catch(()=>failedIcons.add(id)).finally(()=>pendingIcons.delete(id));};
   let lastRendered: MapData | undefined;
@@ -59,6 +59,8 @@ export function attachOverlay(map: LibreMap, callbacks: MapCallbacks, onReady: (
       map.addLayer({id:"nv-events",type:"circle",source,filter:["==",["get","kind"],"event"],paint:{"circle-radius":["get","radius"],"circle-color":["get","color"],"circle-opacity":["case",["==",["get","precision"],1],.9,.55],"circle-stroke-color":["case",["get","selected"],"#ffffff",["get","color"]],"circle-stroke-width":["case",["get","selected"],2,1]}});
       map.addLayer({id:"nv-nearby",type:"circle",source:trafficSource,filter:["==",["get","kind"],"nearby"],paint:{"circle-radius":["case",["in",["get","category"],["literal",["vessel","aircraft"]]],2.5,7],"circle-color":["match",["get","category"],"aircraft","#d1d7db","vessel","#d1d7db","#8fba9f"],"circle-stroke-color":"#fff","circle-stroke-width":1.5}});
       for(const selected of [false,true])map.addLayer({id:selected?'nv-traffic-selected':'nv-traffic-icons',type:'symbol',source:trafficSource,filter:['all',['==',['get','kind'],'nearby'],['in',['get','category'],['literal',['vessel','aircraft']]],['==',['get','aisSelected'],selected]],layout:{'icon-image':['get','icon_id'],'icon-size':['interpolate',['linear'],['zoom'],1,selected?1:.75,8,selected?1.25:1],'icon-allow-overlap':selected,'icon-ignore-placement':selected,'icon-rotate':['coalesce',['get','bearing'],0],'icon-rotation-alignment':'map','icon-pitch-alignment':'map'},paint:{'icon-opacity':['case',['get','direction_known'],1,.65]}});
+      map.addLayer({id:"nv-signal",type:"circle",source,filter:["==",["get","kind"],"signal"],
+        paint:{"circle-radius":21,"circle-opacity":0,"circle-stroke-color":"#edc389","circle-stroke-width":2}});
       map.addLayer({id:"nv-event-selection",type:"circle",source,filter:["all",["==",["get","kind"],"event"],["==",["get","selected"],true]],paint:{"circle-radius":["+",["get","radius"],5],"circle-color":"#ffffff","circle-opacity":0,"circle-stroke-color":"#f2f2f0","circle-stroke-width":2}});
       map.addLayer({id:"nv-markers",type:"circle",source,filter:["==",["get","kind"],"marker"],paint:{"circle-radius":["case",[">",["get","count"],1],12,7],"circle-color":["case",["get","selected"],"#ebebe6","#181818"],"circle-stroke-color":"#ebebe6","circle-stroke-width":1.2}});
       map.addLayer({id:"nv-counts",type:"symbol",source,filter:["all",["==",["get","kind"],"marker"],[">",["get","count"],1]],layout:{"text-field":["to-string",["get","count"]],"text-font":["Noto Sans Regular"],"text-size":11,"text-allow-overlap":true},paint:{"text-color":"#f2f2f0"}});
@@ -71,6 +73,7 @@ export function attachOverlay(map: LibreMap, callbacks: MapCallbacks, onReady: (
     for(const f of data.ontologyFeatures?.features??[])features.push({...f,properties:{...f.properties,object_kind:f.properties?.object_kind??f.properties?.kind,object_selected:f.properties?.object_id===data.selectedObject,kind:'ontology-object'}});
     const markers=groupMarkers(data);
     for (const m of markers) point(m.point,{kind:"marker",ids:JSON.stringify(m.ids),count:m.ids.length,selected:m.ids.includes(data.selected??"")});
+    for (const position of data.signalPoints??[]) point(position,{kind:"signal"});
     for (const e of data.events??[]) point([e.lon,e.lat],{kind:"event",id:e.id,precision:e.precision,color:e.color??"#e1e1dc",radius:e.radius??5,selected:e.id===data.selected});
     traffic(data.nearby??[]);
     const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;

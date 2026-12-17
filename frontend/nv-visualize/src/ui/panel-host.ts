@@ -142,7 +142,7 @@ export function installPanelHost(host: HTMLElement) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["hidden", "open"],
+      attributeFilter: ["hidden", "open", "data-signal-map"],
     });
   }
   const observer = new MutationObserver(reconcile);
