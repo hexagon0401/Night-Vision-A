@@ -152,6 +152,13 @@ test("real route, SQLite reservations, six full role calls and map preview prese
       );
     expect(report.continuation.completed_steps).toBe(6);
     expect(report.continuation.state).toBe("complete");
+    const second = JSON.parse(
+      vi.mocked(completion).mock.calls[2][1].messages[1].content,
+    );
+    expect(second.previous_analysis.sections.L4).toContain("[S:S1]");
+    expect(second.prior_review.verdict).toBe("null");
+    expect(report.ai.review_outcome).toBe("null_result");
+    expect(report.hypotheses[0].model_assessment).toBe("open");
     expect(report.ai.analysis_format).toBe("nv-layers/1");
     expect(report.hypotheses[0].status).toBe("inferred");
     expect(report.ai.external_research_performed).toBe(false);

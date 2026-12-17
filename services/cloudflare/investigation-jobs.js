@@ -1,4 +1,4 @@
-import { caseEvidence } from "./ai.js";
+import { investigationEvidence } from "./investigation-evidence.js";
 import { runInvestigationIterations } from "./investigation-iterations.js";
 import { requireValue, stmt, sha, random, utcDay } from "./core.js";
 
@@ -8,6 +8,7 @@ export async function createInvestigationJob(
   investigation,
   payload,
   deep,
+  record,
 ) {
   // One global deep job per day, independent of the unchanged NIM reservations.
   const jobId =
@@ -23,15 +24,7 @@ export async function createInvestigationJob(
     lease_until: 0,
     lease_token: null,
     investigation,
-    evidence: payload
-      ? caseEvidence(payload)
-      : {
-          case_id: investigation.case_id,
-          title: investigation.claims[0]?.statement ?? "",
-          sources: investigation.source_ledger,
-          claims: investigation.claims,
-          candidates: investigation.detector.candidates,
-        },
+    evidence: investigationEvidence(investigation, payload, record),
     input_hash: investigation.execution_receipts?.[0]?.input_hash ?? null,
   };
   await stmt(
@@ -109,7 +102,26 @@ export async function resumeInvestigationJob(env, user, jobId) {
   const analysis = [...job.steps]
     .reverse()
     .find((step) => step.role === "analyst" && step.state === "validated");
+  const finalStep = job.steps.at(-1);
+  const verdict =
+    job.state === "complete" &&
+    finalStep?.role === "critic" &&
+    finalStep.state === "validated"
+      ? finalStep.result?.verdict
+      : null;
   job.investigation.ai = {
+    review_outcome:
+      verdict === "pass"
+        ? "reviewed"
+        : verdict === "revise"
+          ? "revision_required"
+          : verdict === "null"
+            ? "null_result"
+            : "incomplete",
+    shared_review_model:
+      !!analysis &&
+      finalStep?.role === "critic" &&
+      finalStep.model === analysis.model,
     state: analysis ? "available" : "unavailable",
     result: analysis?.result ?? null,
     external_research_performed: false,
@@ -121,6 +133,7 @@ export async function resumeInvestigationJob(env, user, jobId) {
     iteration_state: job.state,
     stop_reason: job.stop_reason,
     input_scope: {
+      unreviewed_candidates: job.evidence.unreviewed_candidates ?? null,
       candidate_ids: (job.evidence.candidates ?? []).map(
         (candidate) => candidate.anomaly_id,
       ),

@@ -110,6 +110,7 @@ export async function reportRoute(request, env, url) {
         investigation,
         payload,
         input.deep === true,
+        r,
       );
       const job = await resumeInvestigationJob(env, user, initial.job_id);
       return await saveJobReport(env, user, job);

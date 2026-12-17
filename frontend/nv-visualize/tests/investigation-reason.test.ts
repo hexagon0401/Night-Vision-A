@@ -158,3 +158,12 @@ test("unknown citations, added coordinates and malformed phases are rejected aft
   ).rejects.toThrow("beta_missing_phase");
   expect(reserve).toHaveBeenCalledTimes(3);
 });
+
+test("a ledger entry alone cannot validate a conclusion with no inline grounding", async () => {
+  const report = analysis();
+  report.sections.L4 = "This is an unsupported conclusion";
+  vi.mocked(completion).mockResolvedValue({ report, diagnostic: {} });
+  await expect(
+    interpretInvestigation(env(), evidence, "owner", "x-0", false),
+  ).rejects.toThrow("ai_uncited_assessment");
+});

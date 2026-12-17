@@ -10,7 +10,7 @@ export function assembleInvestigation(record,payload,context=[],now=new Date().t
  const claims=[{claim_id:'claim:'+record.id,statement:record.title,status:'reported',source_ids:[record.id],limitations:['Event identity, cause and current status need independent verification.']}];
  for(const item of context.slice(0,20)){
   if(!item.url||!/^https:\/\//.test(item.url))continue;
-  sources.push({source_id:item.id,url:item.url,publisher:item.publisher??item.provider_id,published_at:item.published_at_utc??null,retrieved_at:item.acquired_at_utc,quote_span:null,independence_group:null,limitations:'Catalog metadata only; independence and full text not verified.'});
+  sources.push({source_id:item.id,url:item.url,catalog_title:typeof item.title==="string"?item.title.slice(0,180):null,publisher:item.publisher??item.provider_id,published_at:item.published_at_utc??null,retrieved_at:item.acquired_at_utc,quote_span:null,independence_group:null,limitations:'Catalog metadata only; independence and full text not verified.'});
  }
  if(payload?.case){const packet=caseEvidence(payload);const ids=new Set(packet.sources.map(s=>s.source_id));for(const s of payload.case?.sources??[]){if(sources.some(x=>x.source_id===s.source_id))continue;sources.push({source_id:s.source_id,url:s.url,publisher:s.publisher,published_at:s.published_at_utc??null,retrieved_at:s.retrieved_at_utc??null,quote_span:null,independence_group:s.publisher_family??null,limitations:'Derived country aggregation; not an independent account of this incident.'});}for(const c of packet.claims)claims.push({...c,status:c.evidence_status,limitations:['Country time-series aggregate, not single-incident verification.']});}
  const hasAnalysis=Array.isArray(payload?.analysis?.anomalies);

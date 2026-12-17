@@ -18,7 +18,17 @@ export async function runInvestigationIterations(
   const end = Math.min(rounds * 2, steps.length + maxSteps);
   for (let index = steps.length; index < end; index++) {
     const role = index % 2 === 0 ? "analyst" : "critic";
-    const input = { ...evidence, prior_review: feedback };
+    // Reconstruct both sides from saved steps, including after a Worker restart.
+    const prior = steps.at(-2)?.result;
+    const input = {
+      ...evidence,
+      rounds,
+      prior_review: feedback,
+      ...(role === "analyst" && prior ? { previous_analysis: prior } : {}),
+      ...(role === "critic" && prior
+        ? { previous_critique: prior.critique }
+        : {}),
+    };
     try {
       const response = await interpretInvestigation(
         env,
@@ -33,6 +43,7 @@ export async function runInvestigationIterations(
         state: response.status,
         model: response.model ?? null,
         requested_model: response.requested_model ?? null,
+        prompt_version: response.prompt_version ?? null,
         cached: response.cached ?? false,
         usage: response.generation?.usage ?? null,
         result: response.result,

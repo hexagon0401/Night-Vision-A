@@ -75,6 +75,8 @@ export function enginePanel(
     ai_review_budget_exhausted: "오늘의 반증 검토 한도 소진",
     nim_not_enabled: "NIM 연결·활성화 확인 필요",
     nim_quota_or_model_unavailable: "모델 접근 또는 무료 한도 확인 필요",
+    ai_uncited_assessment: "핵심 판단에 연결된 출처가 없어 보류",
+    ai_incomplete_revision: "가설 또는 반증 조건 누락",
     ai_evidence_budget: "입력 자료 크기 제한",
     analysis_unavailable: "분석 연결 확인 필요",
   };
@@ -121,7 +123,16 @@ export function enginePanel(
     previewHost,
   );
   const advanced = node("details");
-  advanced.append(node("summary", "분석 옵션"), analyze, deep, recover, resume);
+  const modes = node("div", "", "event-actions");
+  modes.append(analyze, deep);
+  root.insertBefore(modes, tabs);
+  modes.append(
+    node(
+      "small",
+      "분석·반증 1회 또는 심층 3회 · 저장된 근거만 사용합니다. 심층은 하루 한 건입니다.",
+    ),
+  );
+  advanced.append(node("summary", "저장된 분석·추가 옵션"), recover, resume);
   actions.append(create, download, mapPreview, apply, clear);
   root.append(advanced);
   host.append(root);
@@ -158,6 +169,102 @@ export function enginePanel(
     for (const text of texts) section.append(node("p", text));
     content.append(section);
   }
+  function showAssessment() {
+    const ai = result.ai;
+    const steps = ai.iterations ?? [];
+    const outcome = ai.review_outcome;
+    const accepted = outcome === "reviewed";
+    const titles: Record<string, string> = {
+      reviewed: "반증 검토 통과 · 독립 검증 별도",
+      revision_required: "수정 필요 · 결론 보류",
+      null_result: "근거 부족 · 결론 보류",
+      incomplete: "반증 검토 미완료",
+    };
+    const sources = new Map<string, number>(
+      result.source_ledger.map((s: any, i: number) => [s.source_id, i + 1]),
+    );
+    const refs = new Set<string>();
+    const cite = (text: string) =>
+      text.replace(/\[S:([^\]]+)\]/g, (_, id) => {
+        refs.add(id);
+        return "[" + (sources.get(id) ?? "?") + "]";
+      });
+    const last = steps.at(-1);
+    const critique =
+      last?.role === "critic" && last.state === "validated"
+        ? last.result.critique
+        : null;
+    const headline = accepted
+      ? ai.result.sections.L4
+      : (critique ??
+        "최종 검토가 확인되지 않아 분석 초안을 구분해 표시합니다.");
+    section(titles[outcome] ?? "이전 분석 · 판정 미확인", [
+      cite(headline),
+      ...(ai.shared_review_model
+        ? ["분석과 반증에 같은 모델을 사용했습니다."]
+        : []),
+    ]);
+    if (accepted && critique) section("반증 검토", [cite(critique)]);
+    section("한계와 추가 확인 조건", [cite(ai.result.sections.RETRO)]);
+    const phases = node("details", "", "signal-entry");
+    phases.append(
+      node("summary", accepted ? "분석 레이어" : "분석 초안 · 확정 전"),
+    );
+    for (const key of [
+      "PLANNER",
+      "L0",
+      "L1",
+      "L2",
+      "L2.5",
+      "L3",
+      ...(accepted ? [] : ["L4"]),
+    ])
+      phases.append(node("h4", key), node("p", cite(ai.result.sections[key])));
+    content.append(phases);
+    const history = node("details", "", "signal-entry");
+    history.append(node("summary", "회차별 가설 수정과 반증"));
+    for (const step of steps) {
+      if (step.state !== "validated") continue;
+      history.append(
+        node(
+          "h4",
+          step.round +
+            "회 · " +
+            (step.role === "analyst" ? "분석" : "반증") +
+            " · " +
+            step.model,
+        ),
+      );
+      const text =
+        step.role === "analyst" ? step.result?.changes : step.result?.critique;
+      if (typeof text === "string") history.append(node("p", cite(text)));
+      for (const h of step.result?.hypotheses ?? [])
+        history.append(
+          node("p", cite(h.claim)),
+          node("small", "반증 조건 · " + cite(h.falsifier)),
+        );
+    }
+    content.append(history);
+    const ledger = node("details", "", "signal-entry");
+    ledger.append(node("summary", "인용 출처 " + refs.size + "건"));
+    for (const id of refs) {
+      const index = sources.get(id);
+      if (!index) continue;
+      const source = result.source_ledger[index - 1];
+      ledger.append(
+        node(
+          "p",
+          "[" +
+            index +
+            "] " +
+            (source.publisher ?? "발행처 미확인") +
+            " · " +
+            (source.catalog_title ?? id),
+        ),
+      );
+    }
+    content.append(ledger);
+  }
   function render() {
     signalMap?.highlight([]);
     content.setAttribute("aria-labelledby", content.id + "-" + active);
@@ -169,6 +276,7 @@ export function enginePanel(
     }
     controls();
     if (!result) return;
+    modes.hidden = active !== "candidates";
     if (active === "candidates") {
       const candidates = result.detector?.candidates ?? [];
       section("탐지 결과", [
@@ -215,21 +323,7 @@ export function enginePanel(
         result.ai?.analysis_format === "nv-layers/1" &&
         result.ai.result?.sections
       ) {
-        const sections = result.ai.result.sections;
-        section("종합 검토", [sections.L4]);
-        section("한계·미확인", [sections.RETRO]);
-        const phases = node("details");
-        phases.append(node("summary", "분석 레이어"));
-        for (const key of ["PLANNER", "L0", "L1", "L2", "L2.5", "L3"])
-          phases.append(node("h4", key), node("p", sections[key]));
-        content.append(phases);
-        const critic = [...(result.ai.iterations ?? [])]
-          .reverse()
-          .find(
-            (step: any) => step.role === "critic" && step.state === "validated",
-          );
-        if (critic?.result?.critique)
-          section("반증 검토", [critic.result.critique]);
+        showAssessment();
       } else if (result.ai?.result)
         for (const [key, title] of [
           ["summary", "해석"],
@@ -243,7 +337,10 @@ export function enginePanel(
               (item: any) => `${item.text} · ${item.source_ids.join(", ")}`,
             ),
           );
-      for (const hypothesis of result.hypotheses ?? [])
+      for (const hypothesis of result.ai?.review_outcome &&
+      result.ai.review_outcome !== "reviewed"
+        ? []
+        : (result.hypotheses ?? []))
         section(hypothesis.id, [
           hypothesis.statement,
           hypothesis.falsifier,
@@ -281,6 +378,11 @@ export function enginePanel(
       }
       content.append(sources);
     } else {
+      if (
+        result.ai?.analysis_format === "nv-layers/1" &&
+        result.ai.result?.sections
+      )
+        showAssessment();
       section("형식화 보고서", [
         result.report_id
           ? "JSON 2.1 · 구조와 출처 참조 검증됨"

@@ -218,3 +218,53 @@ test.each(["quota", "no-progress"])(
     }
   },
 );
+
+test("critical verdict is visible before a withheld draft and a shared model is disclosed", async () => {
+  const source = report.source_ledger[0].source_id;
+  const draft = {
+    ...report,
+    ai: {
+      analysis_format: "nv-layers/1",
+      review_outcome: "null_result",
+      shared_review_model: true,
+      result: {
+        sections: Object.fromEntries(
+          ["PLANNER", "L0", "L1", "L2", "L2.5", "L3", "L4", "RETRO"].map(
+            (k) => [k, "draft " + k],
+          ),
+        ),
+      },
+      iterations: [
+        {
+          role: "critic",
+          model: "same",
+          state: "validated",
+          round: 1,
+          result: { critique: "Missing observations [S:" + source + "]" },
+        },
+      ],
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => draft })),
+  );
+  const host = document.createElement("div");
+  const dispose = enginePanel(host, "synthetic");
+  try {
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("근거 부족 · 결론 보류"),
+    );
+    expect(host.textContent).toContain("Missing observations [1]");
+    expect(host.textContent).toContain("같은 모델");
+    expect(
+      host.querySelector<HTMLDetailsElement>("details.signal-entry")
+        ?.textContent,
+    ).toContain("draft L4");
+    expect(
+      host.querySelector<HTMLDetailsElement>("details.signal-entry")?.open,
+    ).toBe(false);
+  } finally {
+    dispose();
+  }
+});

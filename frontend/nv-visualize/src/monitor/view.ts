@@ -491,12 +491,12 @@ export function mountMonitor(
     if(r.upstream_estimates)facts.append(el('dt','보존된 원본 추정치'),el('dd',JSON.stringify(r.upstream_estimates)));
     provenance.append(facts);detail.append(provenance);
     if(c) {
-      const ai=el('section','','event-section event-ai');const title=el('h3','자료를 더 깊이 읽기');title.prepend(icon(BrainCircuit));const result=el('div','','ai-result');
+      const ai=el('section','','event-section event-ai');const title=el('h3','국가 추이 빠른 요약');title.prepend(icon(BrainCircuit));const result=el('div','','ai-result');
       const analyze=button('AI 분석',()=>{
         if(!user){result.textContent='GitHub 로그인 후 허용된 계정으로 분석할 수 있습니다.';return;}
         analyze.disabled=true;result.textContent='자료 기반 분석 중…';result.setAttribute('aria-busy','true');
         void api('/api/v2/ai/analyze',{case_id:c.id}).then(d=>displayAI(result,d)).catch(e=>{result.textContent='AI 사용 불가: '+e.message;}).finally(()=>{analyze.disabled=false;result.setAttribute('aria-busy','false');});
-      });analyze.prepend(icon(BrainCircuit));ai.append(title,el('p','이 국가의 집계 추이와 이상징후 후보를 분석합니다. 선택한 단일 사건의 원인이나 실시간 상태를 확정하지 않습니다.','muted'),analyze,result);result.setAttribute('aria-live','polite');detail.append(ai);
+      });analyze.prepend(icon(BrainCircuit));ai.append(title,el('p','국가 집계만 요약합니다. 사건별 가설과 반증은 위의 ‘NV 엔진으로 검토’에서 확인하세요.','muted'),analyze,result);result.setAttribute('aria-live','polite');detail.append(ai);
     }
     if(focusMap&&r.lat!==null&&r.lon!==null)map.focus([[r.lon,r.lat]]);
     if(focusMap)h.focus({preventScroll:true});
